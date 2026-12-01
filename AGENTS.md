@@ -32,7 +32,7 @@ WordPress 6.8+ and PHP 8.3+ (see the plugin header). Only WordPress core is need
 - Never store real names, emails, addresses or dates of birth. Never log a code or a secret.
 - Fewer than 5 votes: show only the total.
 - Free text is plain text only, length-limited, and approved by a mentor before anyone else sees it.
-- Delete early: follow the "Kept" column in `docs/design.md`.
+- Delete early: follow the retention table (section 8) in `docs/design.md`.
 
 ## Coding standard [decide]
 
@@ -49,4 +49,4 @@ Run from the repo folder.
 
 ## Branches [decide]
 
-`main` is 0.4 (frozen). `dojo-club-1` is the Dojo Club rebuild. `dojo-club` is outdated: ignore it. Which branch becomes the main line is still to be decided.
+`main` is the released line (the Dojo Club rebuild; 0.4 is in the history). `dev` is where work continues. The old `dojo-club` and `dojo-club-1` branches are finished: ignore them.
