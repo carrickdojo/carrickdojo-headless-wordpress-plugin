@@ -22,7 +22,7 @@ Dojo Club is a WordPress plugin for CoderDojo clubs: sessions, anonymous polls, 
 
 ## Stack
 
-WordPress 6.8+ and PHP 8.3+ (see the plugin header). Only WordPress core is needed: no other plugins. Namespace `DojoClub`, every PHP file starts with `declare(strict_types=1)`. Authored content (sessions, questionnaires, proposals, library items) uses post types. Live data uses custom tables prefixed `{wp_prefix}dojo_`. The REST API is `/dojo/v1/`, and every route except published results needs the `X-Dojo-Secret` header.
+WordPress 6.8+ and PHP 8.3+ (see the plugin header). Only WordPress core is needed: no other plugins. Namespace `DojoClub`, every PHP file starts with `declare(strict_types=1)`. Authored content (sessions, questionnaires, proposals, library items) uses post types. Live data uses custom tables prefixed `{wp_prefix}dojo_`. The REST API is `/json/dojo/v1/`, and every route needs the `X-Dojo-Secret` header: there are no public routes. See `docs/security.md`.
 
 ## Rules that must not be broken
 
@@ -38,10 +38,15 @@ WordPress 6.8+ and PHP 8.3+ (see the plugin header). Only WordPress core is need
 
 WordPress coding standards or PSR-12, and tabs or spaces. The skeleton uses tabs. A linter and formatter to be chosen and added here.
 
-## Commands [decide]
+## Commands
 
-To be filled in once they exist, for example PHPUnit through Composer (dev only, not in the release zip) and a command to build the release zip.
+Run from the repo folder.
+
+- Lint one PHP file for syntax errors: `php -l includes/rest.php`
+- Build the zip to upload in WordPress (committed files only, inside a `dojo-club/` folder): `git archive --format=zip --prefix=dojo-club/ -o ~/Downloads/dojo-club.zip HEAD`
+
+[decide] PHPUnit through Composer (dev only, not in the release zip).
 
 ## Branches [decide]
 
-`main` is 0.4 (frozen).
+`main` is 0.4 (frozen). `dojo-club-1` is the Dojo Club rebuild. `dojo-club` is outdated: ignore it. Which branch becomes the main line is still to be decided.
