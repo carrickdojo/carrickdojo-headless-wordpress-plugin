@@ -347,7 +347,7 @@ It reads sessions, polls, policies, proposals, the blog, finance, pathways, the 
 
 **Hosting and checks**
 - Wasmer: data location, encryption at rest, and whether a data processing agreement is in place. The same checks apply to the email provider and Vercel.
-- Host facts to confirm (the hosting docs do not say): MySQL or MariaDB version, whether `GET_LOCK` works (the audit log uses it), whether there is a persistent object cache, and whether real cron is available (see section 15).
+- Host facts to confirm (the hosting docs do not say): MySQL or MariaDB version, whether `GET_LOCK` works (the audit log uses it), whether there is a persistent object cache, and whether real cron is available (see section 15). The **Health** panel in Dojo Club > Settings now shows the first three, and whether WP-cron is off; real cron itself still needs confirming with the host.
 - Check that the live `CARRICK_FRONTEND_SECRET` is not the placeholder in the public theme repo.
 
 ## 15. Data and performance rules

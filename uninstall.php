@@ -34,5 +34,7 @@ if ($administrator !== null) {
 	}
 }
 
-// The audit table.
-$wpdb->query('DROP TABLE IF EXISTS ' . $wpdb->prefix . 'dojo_audit');
+// The tables: audit log, dojo years and sessions.
+foreach (['dojo_audit', 'dojo_years', 'dojo_sessions'] as $table) {
+	$wpdb->query('DROP TABLE IF EXISTS ' . $wpdb->prefix . $table);
+}

@@ -32,7 +32,7 @@ const VERSION = '1.0.0-dev';
 
 // Bump this whenever the database tables or the roles change. On the next page
 // load, the plugin sees the saved number is older and brings them up to date.
-const SCHEMA_VERSION = '1';
+const SCHEMA_VERSION = '2';
 
 // Where the saved schema number lives, and the flag that asks for the web
 // addresses (rewrite rules) to be rebuilt once.
@@ -42,8 +42,11 @@ const FLUSH_OPTION = 'dojo_club_flush_rewrites';
 // Load the rest of the plugin. Each file is explained at its top.
 require_once __DIR__ . '/includes/settings.php';
 require_once __DIR__ . '/includes/secrets.php';
+require_once __DIR__ . '/includes/scope.php';
 require_once __DIR__ . '/includes/roles.php';
 require_once __DIR__ . '/includes/audit.php';
+require_once __DIR__ . '/includes/tables.php';
+require_once __DIR__ . '/includes/health.php';
 require_once __DIR__ . '/includes/hardening.php';
 require_once __DIR__ . '/includes/rest.php';
 require_once __DIR__ . '/includes/admin.php';
@@ -58,9 +61,10 @@ function activate(): void {
 }
 register_activation_hook(__FILE__, __NAMESPACE__ . '\\activate');
 
-// Creates or updates the database table and the roles. Safe to run many times.
+// Creates or updates the database tables and the roles. Safe to run many times.
 function upgrade_schema(): void {
 	audit_install_table();
+	tables_install();
 	roles_sync();
 	update_option(SCHEMA_OPTION, SCHEMA_VERSION, false);
 }

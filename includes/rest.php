@@ -45,7 +45,10 @@ add_action('rest_api_init', __NAMESPACE__ . '\\register_routes');
 // The gatekeeper for every route: allowed only with a correct secret.
 // A wrong or missing secret gets the same plain answer, giving nothing away.
 function rest_permission(\WP_REST_Request $request): true|\WP_Error {
-	if (secrets_scope_for_request($request) !== null) {
+	$scope = secrets_scope_for_request($request);
+	if ($scope !== null) {
+		// From here on, every query in this request is limited to this scope.
+		scope_set($scope);
 		return true;
 	}
 	return new \WP_Error('dojo_unauthorised', 'Not allowed.', ['status' => 401]);

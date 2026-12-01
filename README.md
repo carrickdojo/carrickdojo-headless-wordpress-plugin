@@ -14,6 +14,7 @@ Early development (`1.0.0-dev`). Built so far: club settings, the live and test 
 
 - [docs/design.md](docs/design.md): the full proposal: what the plugin will do, what is decided and what is open.
 - [docs/security.md](docs/security.md): secrets, the REST API, what is closed, roles and the audit log.
+- [docs/data.md](docs/data.md): the database tables and the live and test scope rule.
 - [AGENTS.md](AGENTS.md): working rules and commands for people and AI agents.
 
 ## Install

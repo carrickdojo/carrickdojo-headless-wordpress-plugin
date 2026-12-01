@@ -190,7 +190,30 @@ function page_settings(): void {
 				</tbody>
 			</table>
 		<?php endif; ?>
+
+		<hr>
+		<h2>Health</h2>
+		<p>Facts about the plugin and the server. Nothing here is secret. <strong>FAIL</strong> means something is broken. <strong>WARN</strong> means it works but needs attention.</p>
+		<?php render_health(); ?>
 	</div>
+	<?php
+}
+
+// Draws the health list (the checks are in health.php).
+function render_health(): void {
+	$colours = ['ok' => '#00a32a', 'warn' => '#b26200', 'fail' => '#d63638', 'info' => '#646970'];
+	?>
+	<table class="widefat striped" style="max-width: 900px;">
+		<tbody>
+		<?php foreach (health_checks() as $row) : ?>
+			<tr>
+				<td style="width: 260px;"><?php echo esc_html($row['label']); ?></td>
+				<td style="width: 60px; font-weight: 600; color: <?php echo esc_attr($colours[$row['status']] ?? '#646970'); ?>;"><?php echo esc_html(strtoupper($row['status'])); ?></td>
+				<td><?php echo esc_html($row['detail']); ?></td>
+			</tr>
+		<?php endforeach; ?>
+		</tbody>
+	</table>
 	<?php
 }
 

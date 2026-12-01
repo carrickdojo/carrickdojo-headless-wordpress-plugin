@@ -1,0 +1,127 @@
+<?php
+// The health check: a list of facts about the plugin and the server it runs
+// on, shown at the bottom of Dojo Club > Settings.
+//
+// Why it exists: the club's database can't be easily looked at, so this is how
+// we know the tables were really created (with their indexes), and what the
+// host provides (database version, locks, object cache, cron).
+//
+// It only READS. It shows no secrets and no personal data. Each row has:
+//   label   what was checked
+//   status  "ok" (good), "warn" (works but needs attention), "fail" (broken)
+//           or "info" (just a fact)
+//   detail  a short explanation
+
+declare(strict_types=1);
+
+namespace DojoClub;
+
+if (!defined('ABSPATH')) {
+	exit;
+}
+
+// Makes one row of the health list.
+function health_row(string $label, string $status, string $detail): array {
+	return ['label' => $label, 'status' => $status, 'detail' => $detail];
+}
+
+// True if a table with this exact name exists.
+// esc_like makes the "_" in the name match only a real "_" (in a LIKE query,
+// "_" would otherwise mean "any one character").
+function health_table_exists(string $table): bool {
+	global $wpdb;
+	$found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+	return $found === $table;
+}
+
+// True if the table has an index of this name. If $unique is true, the index
+// must also be a UNIQUE one (the kind that refuses duplicates).
+function health_index_ok(string $table, string $index, bool $unique): bool {
+	global $wpdb;
+	$rows = $wpdb->get_results($wpdb->prepare("SHOW INDEX FROM {$table} WHERE Key_name = %s", $index), ARRAY_A);
+	if (!is_array($rows) || $rows === []) {
+		return false;
+	}
+	// "Non_unique" is 0 for a unique index and 1 for an ordinary one.
+	return !$unique || (string) $rows[0]['Non_unique'] === '0';
+}
+
+// Runs every check and returns the list of rows.
+function health_checks(): array {
+	global $wpdb;
+	$rows = [];
+
+	// Versions.
+	$rows[] = health_row('Plugin version', 'info', VERSION);
+	$rows[] = health_row('PHP version', 'info', PHP_VERSION);
+	$rows[] = health_row('WordPress version', 'info', get_bloginfo('version'));
+
+	// Has the database been brought up to this plugin's version?
+	$saved = get_option(SCHEMA_OPTION);
+	$rows[] = $saved === SCHEMA_VERSION
+		? health_row('Schema version', 'ok', 'Up to date (' . SCHEMA_VERSION . ').')
+		: health_row('Schema version', 'fail', 'Saved: ' . (is_string($saved) ? $saved : 'none') . '. Expected: ' . SCHEMA_VERSION . '. Load any admin page, or re-activate the plugin.');
+
+	// The tables: each must exist, and the indexes the design depends on must exist.
+	// (Table name => its indexes, with true meaning "must be unique".)
+	$tables = [
+		audit_table() => [],
+		years_table() => ['scope_name' => true],
+		sessions_table() => ['scope_session_on' => true, 'year_id' => false],
+	];
+	foreach ($tables as $table => $indexes) {
+		$label = 'Table ' . $table;
+		if (!health_table_exists($table)) {
+			$rows[] = health_row($label, 'fail', 'MISSING. The table was not created.');
+			continue;
+		}
+		$missing = [];
+		foreach ($indexes as $index => $unique) {
+			if (!health_index_ok($table, $index, $unique)) {
+				$missing[] = $index;
+			}
+		}
+		$count = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table}");
+		$rows[] = $missing === []
+			? health_row($label, 'ok', 'Exists, indexes present, ' . $count . ' row(s).')
+			: health_row($label, 'fail', 'Exists, but indexes missing: ' . implode(', ', $missing) . '.');
+	}
+
+	// The database server.
+	$rows[] = health_row('Database server', 'info', (string) $wpdb->db_server_info());
+
+	// Can we take a database lock? The audit log uses one so two entries made
+	// at the same moment can't both claim the same place in the chain.
+	$locked = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 1)', 'dojo_club_health'));
+	if ((string) $locked === '1') {
+		$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', 'dojo_club_health'));
+		$rows[] = health_row('Database locks (GET_LOCK)', 'ok', 'Work.');
+	} else {
+		$rows[] = health_row('Database locks (GET_LOCK)', 'warn', 'Not available. The audit log still works, but two entries made at the same instant could break the chain check.');
+	}
+
+	// The web addresses of the REST API.
+	$rows[] = rest_get_url_prefix() === 'json'
+		? health_row('REST prefix', 'ok', '/json')
+		: health_row('REST prefix', 'fail', 'Is "' . rest_get_url_prefix() . '", not "json".');
+	$rows[] = get_option('permalink_structure') !== ''
+		? health_row('Permalinks', 'ok', 'Pretty permalinks are on, so /json/... addresses work.')
+		: health_row('Permalinks', 'warn', 'Set to "Plain". Use ?rest_route=/dojo/v1/... or choose another structure in Settings > Permalinks.');
+
+	// The secrets: set or not (never their values).
+	foreach (secrets_status() as $scope => $set_on) {
+		$rows[] = $set_on === null
+			? health_row('Secret: ' . $scope, 'warn', 'Not set yet.')
+			: health_row('Secret: ' . $scope, 'ok', 'Set on ' . $set_on . '.');
+	}
+
+	// Caching and scheduled jobs: facts that decide how we build later phases.
+	$rows[] = wp_using_ext_object_cache()
+		? health_row('Object cache', 'ok', 'A persistent object cache is in use.')
+		: health_row('Object cache', 'info', 'None. That is fine at this size.');
+	$rows[] = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON
+		? health_row('WP-cron', 'ok', 'Off, so a real scheduled job is expected to call wp-cron.php.')
+		: health_row('WP-cron', 'info', 'On: it only runs when someone visits the site. Set up real cron before the cleanup job is built.');
+
+	return $rows;
+}
