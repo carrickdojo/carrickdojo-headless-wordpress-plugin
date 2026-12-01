@@ -52,6 +52,44 @@ function health_column_exists(string $table, string $column): bool {
 	return $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$table} LIKE %s", $wpdb->esc_like($column))) !== null;
 }
 
+// The rows about the second step: is the encryption available, are the site's
+// salts set properly, and have the four roles set it up? Numbers only, never names.
+function health_second_step_rows(): array {
+	$rows = [];
+
+	// libsodium encrypts the secrets. It ships with PHP 8.3, so this is a safety net.
+	$rows[] = function_exists('sodium_crypto_secretbox')
+		? health_row('Second step: encryption', 'ok', 'libsodium is available.')
+		: health_row('Second step: encryption', 'fail', 'libsodium is missing, so the second step can\'t keep secrets safely. Ask the host to enable the PHP "sodium" extension.');
+
+	// The secrets are encrypted with a key made from the WordPress salts. They
+	// should be set in wp-config.php (long, unique, and not the sample text).
+	// If they are missing there, WordPress keeps them in the database and a
+	// database leak would reveal the key too.
+	$weak = [];
+	foreach (['AUTH_KEY', 'AUTH_SALT'] as $name) {
+		$value = defined($name) ? (string) constant($name) : '';
+		if (strlen($value) < 32 || str_contains($value, 'put your unique phrase here')) {
+			$weak[] = $name;
+		}
+	}
+	$rows[] = $weak === []
+		? health_row('Site keys (salts)', 'ok', 'AUTH_KEY and AUTH_SALT are set in wp-config.php. Don\'t change them without telling the staff: second-step secrets would stop working (recovery codes still would).')
+		: health_row('Site keys (salts)', 'warn', 'Not set properly in wp-config.php: ' . implode(', ', $weak) . '. Set long random values there (WordPress publishes a generator).');
+
+	$counts = second_step_counts();
+	if ($counts['required'] === 0) {
+		$rows[] = health_row('Second step: staff', 'info', 'Nobody holds the Safeguarding Officer, Champion, Webmaster or Technical Mentor role yet.');
+	} elseif ($counts['unreadable'] > 0) {
+		$rows[] = health_row('Second step: staff', 'warn', $counts['unreadable'] . ' second step(s) can\'t be read (the site\'s keys probably changed). Those people sign in with a recovery code and set up again, or someone resets theirs.');
+	} elseif ($counts['on'] < $counts['required']) {
+		$rows[] = health_row('Second step: staff', 'warn', $counts['on'] . ' of ' . $counts['required'] . ' people in the four roles have set one up. This is only a warning for now: nobody is blocked.');
+	} else {
+		$rows[] = health_row('Second step: staff', 'ok', 'All ' . $counts['required'] . ' people in the four roles have one.');
+	}
+	return $rows;
+}
+
 // One row about the daily cleanup job. Expired codes and tokens are refused on
 // every read whether or not this job runs, so a stalled job is only "warn".
 function health_cleanup_row(): array {
@@ -164,6 +202,9 @@ function health_checks(): array {
 
 	// The cleanup job: scheduled, and has it run lately?
 	$rows[] = health_cleanup_row();
+
+	// The second step for staff.
+	$rows = array_merge($rows, health_second_step_rows());
 
 	// Caching and scheduled jobs: facts that decide how we build later phases.
 	$rows[] = wp_using_ext_object_cache()

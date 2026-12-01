@@ -106,9 +106,26 @@ One row per scope and 15-minute window, holding only a **number** (`failures`). 
 
 See `security.md`.
 
+## Second step: user meta (no table)
+
+The staff second step keeps its data in WordPress user meta, one set per person, so there is no table. The secret and the waiting secret are encrypted; recovery codes are hashes. See `security.md`.
+
+| Meta key | Holds |
+| --- | --- |
+| `dojo_totp_secret` | The secret, encrypted. Present only while the second step is on. |
+| `dojo_totp_pending` | A new secret during set-up, encrypted, until the first code is confirmed. |
+| `dojo_totp_last` | The last code step accepted (a number), so a code can't be used twice. |
+| `dojo_totp_lock` | Wrong-code count and when the pause ends. |
+| `dojo_totp_recovery` | The recovery codes, as hashes. A used code is removed. |
+| `dojo_totp_notice` | Set when a recovery code signed the person in, shown once. |
+
+Turning off, a reset and uninstalling delete all of them.
+
 ## Keeping tables up to date
 
 Tables are created and updated by `dbDelta` when the plugin is activated, or on the next page load after the plugin files are updated. `SCHEMA_VERSION` in `dojo-club.php` is raised whenever a table or role changes. `dbDelta` only adds, so removals are done by hand in `tables_install()`. Deleting the plugin drops all the tables.
+
+**Version 6**: no table changes. The roles gain the permission `dojo_reset_second_step`.
 
 **Version 5**: adds `dojo_codes`, `dojo_tokens` and `dojo_attempts`.
 
@@ -123,6 +140,7 @@ Tables are created and updated by `dbDelta` when the plugin is activated, or on 
 - the database server version, and whether `GET_LOCK` works (the audit log uses it);
 - the REST prefix, pretty permalinks, and whether the live and test secrets are set;
 - the cleanup job: scheduled, when it last ran and what it removed, and a warning if it is overdue;
+- the second step: libsodium available, the WordPress salts set properly in `wp-config.php`, and how many of the four roles have set one up (numbers only, never names);
 - whether there is a persistent object cache, and whether WP-cron is switched off in favour of real cron.
 
 It only reads, and shows no secrets or personal data. `FAIL` means something is broken, `WARN` means it works but needs attention.

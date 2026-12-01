@@ -8,7 +8,7 @@ It is the only addition to a default WordPress site. WordPress is **headless**: 
 
 ## Status
 
-Early development (`1.0.0-dev`). Built so far: club settings, the live and test secrets, a status route, hardening, roles and permissions, a tamper-evident audit log, a Health panel, dojo years (New Year, End Year) with their sessions and one-off sessions, and read routes for sessions, session codes, code sign-in and a daily cleanup job. Everything else is design.
+Early development (`1.0.0-dev`). Built so far: club settings, the live and test secrets, a status route, hardening, roles and permissions, a tamper-evident audit log, a Health panel, dojo years (New Year, End Year) with their sessions and one-off sessions, read routes for sessions, session codes, code sign-in and a daily cleanup job, and a second step (authenticator-app codes and recovery codes) for signing in to wp-admin. Everything else is design.
 
 ## Docs
 

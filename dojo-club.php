@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Dojo Club
  * Description:       Runs a CoderDojo club: sessions, polls, quizzes, personas, library, members and more. Built and tested by CarrickDojo for any dojo.
- * Version:           1.0.0-dev
+ * Version:           1.13.0-dev
  * Requires at least: 6.8
  * Requires PHP:      8.3
  * Author:            CarrickDojo
@@ -28,11 +28,11 @@ if (!defined('ABSPATH')) {
 }
 
 // The plugin's version number, for use in code. Keep in step with the header.
-const VERSION = '1.0.0-dev';
+const VERSION = '1.13.0-dev';
 
 // Bump this whenever the database tables or the roles change. On the next page
 // load, the plugin sees the saved number is older and brings them up to date.
-const SCHEMA_VERSION = '5';
+const SCHEMA_VERSION = '6';
 
 // Where the saved schema number lives, and the flag that asks for the web
 // addresses (rewrite rules) to be rebuilt once.
@@ -46,6 +46,8 @@ require_once __DIR__ . '/includes/secrets.php';
 require_once __DIR__ . '/includes/scope.php';
 require_once __DIR__ . '/includes/roles.php';
 require_once __DIR__ . '/includes/audit.php';
+require_once __DIR__ . '/includes/totp.php';
+require_once __DIR__ . '/includes/second-step.php';
 require_once __DIR__ . '/includes/tables.php';
 require_once __DIR__ . '/includes/health.php';
 require_once __DIR__ . '/includes/years.php';
@@ -54,12 +56,14 @@ require_once __DIR__ . '/includes/access.php';
 require_once __DIR__ . '/includes/cleanup.php';
 require_once __DIR__ . '/includes/rest-sessions.php';
 require_once __DIR__ . '/includes/rest-access.php';
+require_once __DIR__ . '/includes/second-step-login.php';
 require_once __DIR__ . '/includes/hardening.php';
 require_once __DIR__ . '/includes/rest.php';
 require_once __DIR__ . '/includes/admin.php';
 require_once __DIR__ . '/includes/admin-years.php';
 require_once __DIR__ . '/includes/admin-sessions.php';
 require_once __DIR__ . '/includes/admin-codes.php';
+require_once __DIR__ . '/includes/admin-second-step.php';
 
 // Runs once, when someone clicks "Activate" on the Plugins page.
 function activate(): void {

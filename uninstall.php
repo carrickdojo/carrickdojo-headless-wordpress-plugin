@@ -29,9 +29,15 @@ foreach (['dojo_champion', 'dojo_safeguarding_officer', 'dojo_technical_mentor',
 // The permissions given to the built-in Administrator role.
 $administrator = get_role('administrator');
 if ($administrator !== null) {
-	foreach (['dojo_manage_settings', 'dojo_manage_secrets', 'dojo_view_audit', 'dojo_manage_years', 'dojo_manage_sessions'] as $cap) {
+	foreach (['dojo_manage_settings', 'dojo_manage_secrets', 'dojo_view_audit', 'dojo_manage_years', 'dojo_manage_sessions', 'dojo_reset_second_step'] as $cap) {
 		$administrator->remove_cap($cap);
 	}
+}
+
+// The second-step data kept in each person's user meta (secret, recovery
+// codes, lock). The "true" at the end deletes it for every user at once.
+foreach (['dojo_totp_secret', 'dojo_totp_pending', 'dojo_totp_last', 'dojo_totp_lock', 'dojo_totp_recovery', 'dojo_totp_notice'] as $meta_key) {
+	delete_metadata('user', 0, $meta_key, '', true);
 }
 
 // The daily cleanup job.

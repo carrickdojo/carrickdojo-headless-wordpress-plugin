@@ -2,7 +2,7 @@
 
 **Status: complete draft for approval.** Workflow: nothing is built without an explicit yes to a specific step, one small step at a time, changes as `git apply` patches, every command with its folder and a one-line description.
 
-**Build status (repo copy):** built and tested on the live server: settings, the live and test secrets, the `/json/dojo/v1/stadas` route, hardening, roles and permissions (without the guard rails), the audit log, the Health panel, the live/test scope, dojo years (New Year, End Year), their sessions, one-off sessions, bulk cancel and reinstate, the session read routes, session codes (made and printed once, stored only as hashes), code sign-in with tokens (`rochtain/isteach`, `amach`, `mise`) and the daily cleanup job (phase 2). See `security.md` and `data.md`. Everything else below is still design.
+**Build status (repo copy):** built and tested on the live server: settings, the live and test secrets, the `/json/dojo/v1/stadas` route, hardening, roles and permissions (without the guard rails), the audit log, the Health panel, the live/test scope, dojo years (New Year, End Year), their sessions, one-off sessions, bulk cancel and reinstate, the session read routes, session codes (made and printed once, stored only as hashes), code sign-in with tokens (`rochtain/isteach`, `amach`, `mise`) and the daily cleanup job (phase 2), then the second step for staff sign-in: authenticator-app codes and recovery codes (phase 3). See `security.md` and `data.md`. Everything else below is still design.
 
 Tags used below: **Decided** (you said so), *Suggested* (my proposal, not yet agreed), **Open** (needs a decision).
 
@@ -41,12 +41,13 @@ Tags used below: **Decided** (you said so), *Suggested* (my proposal, not yet ag
 - *Suggested.* Personal responses are sent `private, no-store`.
 - *Suggested.* Rate limits use the theme's pattern: the club site forwards the visitor's IP (`X-Client-IP`) with a shared secret that the plugin checks. Spam: honeypot field, rate limit, mentor approval. No Google reCAPTCHA.
 - **Decided.** Email goes through WordPress's `wp_mail()`. The provider (Resend today) is configured at site level, and the plugin doesn't depend on it. See **Notices and email** in section 10 for the rules on what is sent.
-- **Decided. Two-factor sign-in uses passkeys (WebAuthn).** It applies to the **Safeguarding Officer, Champion, Webmaster and Technical Mentor.** The plugin **warns** when a person in one of those roles has no passkey, but lets work continue, so we can test. On Firefox on Linux there is no built-in platform passkey, so this means a hardware key or a password-manager passkey.
-- **Decided.** **No authenticator-app code (TOTP) for now.** We may come back to it.
-- **Decided.** A **trusted device** may be remembered, for **a few days at most.** *Suggested:* 3 days, as a setting.
-- **Decided.** A lost passkey or device is reset by one of those same four roles. **Decided:** the extra safeguards (never for yourself, a second person confirms) **will be added later.** *Suggested:* every reset is recorded in the audit log.
-- *Suggested.* Recovery codes (shown once, stored hashed) as a backup for a lost passkey.
-- **Open.** Which passkey library to use (candidates from earlier research: lbuchs/WebAuthn MIT, its Report URI fork, web-auth/webauthn-framework). Two-factor on hosting accounts (Wasmer, Vercel, GitHub, DNS) is coming soon.
+- **Decided. Two-factor sign-in uses an authenticator-app code (TOTP)** after the password, with **recovery codes**. It applies to the **Safeguarding Officer, Champion, Webmaster and Technical Mentor.** The plugin **warns** when a person in one of those roles has no second step, but lets work continue, so we can test. Built: see `security.md`. It works with open-source apps (for example Aegis, Ente Auth, KeePassXC) and needs no outside code.
+- **Decided. Passkeys (WebAuthn) are not used.** They were judged impractical for now: on Firefox on Linux they need a hardware key or a password-manager passkey, and they need an outside library. They may be added later as an extra method.
+- **Decided. No QR code.** The secret is shown as text and as an `otpauth://` link. Drawing a QR code needs an outside library, which is more code to trust for little gain.
+- **Decided. 8 recovery codes**, shown once, stored hashed, each usable once. Turning the second step off and making new recovery codes both need a current code.
+- **Decided.** A lost phone is reset by one of those same four roles (permission `dojo_reset_second_step`), **never for yourself**, and every reset is recorded in the audit log. **Decided:** the extra safeguard (a second person confirms) **will be added later.**
+- **Decided.** A **trusted device** may be remembered, for **a few days at most.** *Suggested:* 3 days, as a setting. Not built.
+- **Open.** Two-factor on hosting accounts (Wasmer, Vercel, GitHub, DNS) is coming soon.
 - *Suggested.* Registry data is read only in wp-admin. The public API accepts new registrations only, and never returns them.
 - *Suggested.* Cloudflare notes carried over: `club.` and `cms.` are DNS only. If either is ever proxied, bypass the cache for the API and read visitor IPs from the proxy header.
 
@@ -74,7 +75,7 @@ Tags used below: **Decided** (you said so), *Suggested* (my proposal, not yet ag
 | # | Category | Contains | Personal data |
 | --- | --- | --- | --- |
 | 1 | **Sessions** | dojo years (two halves), sessions (cancelled or changed, topic), rota, the session showcase (projects) | no (rota links to staff members) |
-| 2 | **Access** | session codes, sign-in tokens, badge QR tokens (hashed), passkeys, lockouts | badge token points to a member |
+| 2 | **Access** | session codes, sign-in tokens, badge QR tokens (hashed), staff second step (TOTP, recovery codes), lockouts | badge token points to a member |
 | 3 | **Polls** | polls, questions, votes, voted, results, member-submitted polls | no |
 | 4 | **Quizzes** | quiz runs, answers and points | no |
 | 5 | **Personas** | persona, avatar seed, stats, belt, pathway and achievement progress assigned by mentors, recovery code (hashed) | no (by design) |
@@ -333,7 +334,7 @@ It reads sessions, polls, policies, proposals, the blog, finance, pathways, the 
 - Recovery code details and the full persona design.
 
 **Security**
-- Passkey library, and recovery codes. Reset safeguards (never for yourself, second person confirms) to be added later. TOTP may be revisited.
+- Reset safeguard: a second person confirms (never-for-yourself is built). Passkeys may be revisited as an extra method. A date after which the second step is required, instead of only a warning.
 
 **Content and admin**
 - Messages: OK on the draft list of 5 subjects.

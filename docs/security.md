@@ -2,7 +2,7 @@
 
 How the Dojo Club plugin keeps the club's WordPress closed, and how the club site talks to it. This is a club for children, so the default is: shut.
 
-Code: `includes/secrets.php`, `includes/rest.php`, `includes/hardening.php`, `includes/roles.php`, `includes/audit.php`.
+Code: `includes/secrets.php`, `includes/rest.php`, `includes/hardening.php`, `includes/roles.php`, `includes/audit.php`, and for the staff second step `includes/totp.php`, `includes/second-step.php`, `includes/second-step-login.php`, `includes/admin-second-step.php`.
 
 ## The model
 
@@ -65,9 +65,26 @@ The headless theme must not be active: it would clash with these rules, and the 
 - **Guessing is limited**: 20 failed sign-ins in about 15 to 30 minutes lock sign-in for that scope (no IP address needed). Expiry is checked on every read, so privacy never depends on the cleanup job.
 - Nothing records who signed in or when a code was used. The audit log records codes being made or deleted (counts only).
 
+## The second step (signing in to wp-admin)
+
+After the password, a person with a second step also gives a 6-digit code from an authenticator app (TOTP, RFC 6238: SHA-1, 6 digits, 30 seconds), or one recovery code. It is a box on the login page, "Second step code": people without a second step leave it empty. Code: `totp.php` (the arithmetic), `second-step.php` (the rules and storage), `second-step-login.php` (the login page), `admin-second-step.php` (the screen).
+
+- **Who and where.** Anyone signed in can set it up at **Users > Second step** (**Profile > Second step** for people who can't manage users). The four roles (Safeguarding Officer, Champion, Webmaster, Technical Mentor) are **warned** with a notice and a Health row until they have one. Nobody is blocked yet. Someone already signed in is not interrupted: the code is asked for at the next sign-in.
+- **Set-up.** The screen shows the secret as text and as an `otpauth://` link. There is **no QR code**: drawing one needs an outside library, which is more code to trust. The second step turns on only after the first code from the app is entered correctly, which proves the app and the site agree.
+- **Check a code.** On the screen, a box that says whether the app is working, and whether the phone's clock is about 30 seconds fast or slow. It signs nothing in and does not use the code up.
+- **The secret is encrypted, not hashed**, because the site must read it back to work out the code. It uses libsodium's `secretbox`, with a key made from the WordPress salts (`AUTH_KEY` and `AUTH_SALT` in `wp-config.php`, which are not in the database) and the person's user number. Reading only the database reveals nothing. It lives in user meta (see `data.md`).
+- **Salts.** If the salts are changed, every stored secret becomes unreadable. The sign-in says so and asks for a recovery code. Recovery codes are hashed without the salt, so they still work. The person then sets up again, or someone resets theirs. Health warns if the salts are not set properly and shows how many secrets can't be read. Don't change the salts without telling the staff.
+- **Codes.** One step either side of "now" is accepted (clock drift). A code can't be used twice: the last accepted step is kept, and an older or equal one is refused. 5 wrong codes in a row pause **app codes** for that account for 15 minutes. Recovery codes still work during a pause. The code is only checked **after the password is right**, so a stranger can't use this to lock someone out.
+- **Recovery codes.** 8, each 12 letters and digits (about 59 bits), shown **once** on a printable page and stored only as SHA-256 hashes. Each works once and is removed. Making new codes, and turning the second step off, both need a current app code or recovery code. Using one at sign-in leaves a one-time notice with how many are left.
+- **Side doors.** XML-RPC is closed (`hardening.php`). **Application passwords** (a sign-in to the REST API that would skip the second step) are off for the four roles and for anyone with a second step on. The club site does not use them: it uses the `X-Dojo-Secret` header.
+- **Reset.** A lost phone with no recovery codes: someone holding `dojo_reset_second_step` resets it from the list on the Second step screen. **Never your own** (use Turn off, which asks for a code). It is written to the audit log. *Later:* a second person confirms.
+- **If the only person who can reset is locked out**, the host-level fallback is to delete that person's rows `dojo_totp_%` from the `usermeta` table: with WP-CLI (run from the WordPress folder that holds `wp-config.php`): `wp user meta delete <user> dojo_totp_secret`, or with the host's database tool: `DELETE FROM wp_usermeta WHERE user_id = <number> AND meta_key LIKE 'dojo_totp_%';` (the table prefix may differ). Which of these the host offers is not confirmed.
+- **Not covered.** A fake login page can relay a code (this is the known weakness of app codes, which passkeys would resist). The Check a code and sign-in counters can be raced by two requests at the same instant, which allows at most a few extra guesses at a 6-digit code.
+- **Testing.** The arithmetic was checked against the RFC 6238 published test codes, and the rules (replay, pause, recovery codes, salt change, reset, login) with a throwaway script and a pretend WordPress.
+
 ## Roles and permissions
 
-Code checks **permissions**, never role names. For now there are five:
+Code checks **permissions**, never role names. For now there are six:
 
 | Permission | Lets you | Held by |
 | --- | --- | --- |
@@ -76,10 +93,11 @@ Code checks **permissions**, never role names. For now there are five:
 | `dojo_view_audit` | Read the audit log | Champion, Safeguarding Officer |
 | `dojo_manage_years` | Create (New Year), edit, end and delete dojo years | Champion, Webmaster |
 | `dojo_manage_sessions` | Cancel, reinstate, move and edit sessions, and add one-off sessions | Champion, Webmaster, Technical Mentor, Mentor |
+| `dojo_reset_second_step` | Reset another person's second step (never your own) | Champion, Safeguarding Officer, Webmaster, Technical Mentor |
 
-The built-in **Administrator** role gets all five, because WordPress cannot stop an administrator granting themselves anything. Roles: Champion, Safeguarding Officer, Technical Mentor, Mentor, Volunteer, Committee, Webmaster. One person can hold several. The Webmaster cannot read the audit log: the log is what keeps that role accountable.
+The built-in **Administrator** role gets all six, because WordPress cannot stop an administrator granting themselves anything. Roles: Champion, Safeguarding Officer, Technical Mentor, Mentor, Volunteer, Committee, Webmaster. One person can hold several. The Webmaster cannot read the audit log: the log is what keeps that role accountable.
 
-Not built yet: the guard rails (nobody changes their own roles; only the Champion or Safeguarding Officer grants registry access), passkey two-factor, rate limiting.
+Not built yet: the guard rails (nobody changes their own roles; only the Champion or Safeguarding Officer grants registry access), rate limiting.
 
 ## The audit log
 
@@ -87,6 +105,7 @@ A table (`{wp_prefix}dojo_audit`) records important actions: plugin activated, s
 
 - Each entry has a **summary** that names a role, never a person, and a **private detail** naming the user.
 - Entries are **chained**: each stores a hash of itself and the previous entry. If an entry is edited or removed, the chain breaks and **Dojo Club > Audit log** shows "Chain check FAILED" with the entry number. This makes tampering visible, not impossible.
+- Second-step events are logged (turned on, turned off, new recovery codes, a recovery code used to sign in, a reset, and the moment a pause starts after too many wrong codes). Never every wrong try, so the log can't be flooded.
 - Never put a secret, code or password in an audit entry.
 
 ## Settings
@@ -95,4 +114,4 @@ A table (`{wp_prefix}dojo_audit`) records important actions: plugin activated, s
 
 ## Uninstall
 
-Deleting the plugin removes its options, secrets, roles, tables (audit log, years, sessions, codes, tokens and failed sign-in counts) and the cleanup job. Deactivating keeps the data and only stops the cleanup job.
+Deleting the plugin removes its options, secrets, roles, tables (audit log, years, sessions, codes, tokens and failed sign-in counts), every person's second-step data in user meta, and the cleanup job. Deactivating keeps the data and only stops the cleanup job.

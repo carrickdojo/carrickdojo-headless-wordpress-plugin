@@ -58,7 +58,14 @@ add_filter('wp_headers', __NAMESPACE__ . '\\remove_pingback_header');
 add_filter('wp_sitemaps_enabled', '__return_false');
 
 // The login page says only "wrong username or password", never which one.
+// One exception: the second-step sentence (second-step-login.php). It is made
+// only after the password was right, so it tells a stranger nothing, and it
+// has to say clearly what to do next.
 function generic_login_error(): string {
+	$second_step = second_step_login_message();
+	if ($second_step !== null) {
+		return esc_html($second_step);
+	}
 	return 'Sign-in failed. Check your details and try again.';
 }
 add_filter('login_errors', __NAMESPACE__ . '\\generic_login_error');
