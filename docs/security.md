@@ -48,7 +48,7 @@ Expected: JSON with `"scope":"live"` or `"scope":"test"`. Without the header: `4
 | Door | How it is closed |
 | --- | --- |
 | Public website (front page, posts, search) | Anyone not signed in gets a plain `404`. |
-| WordPress's own REST routes (including the users list) | `401` for anyone not signed in. Only `/dojo/v1/` stays reachable, behind the secret. |
+| WordPress's own REST routes (including the users list) | `401` (`dojo_rest_closed`) for anyone not signed in. Only `/dojo/v1/` stays reachable, behind the secret. This also closes Wasmer's magic-login route (`/wasmer/v1/magiclogin`, reached as `/?rest_route=/wasmer/v1/magiclogin`), on purpose: it would skip the second step. Sign in at `wp-login.php` only. |
 | XML-RPC | Switched off (`xmlrpc.php` answers `405`). |
 | Sitemaps | Switched off (they list posts and authors). |
 | Login page hints | The error never says whether the username or the password was wrong. |
@@ -76,13 +76,13 @@ After the password, a person with a second step also gives a 6-digit code from a
 - **Salts.** If the salts are changed, every stored secret becomes unreadable. The sign-in says so and asks for a recovery code. Recovery codes are hashed without the salt, so they still work. The person then sets up again, or someone resets theirs. Health warns if the salts are not set properly and shows how many secrets can't be read. Don't change the salts without telling the staff.
 - **Codes.** One step either side of "now" is accepted (clock drift). A code can't be used twice: the last accepted step is kept, and an older or equal one is refused. 5 wrong codes in a row pause **app codes** for that account for 15 minutes. Recovery codes still work during a pause. The code is only checked **after the password is right**, so a stranger can't use this to lock someone out.
 - **Recovery codes.** 8, each 12 letters and digits (about 59 bits), shown **once** on a printable page and stored only as SHA-256 hashes. Each works once and is removed. Making new codes, and turning the second step off, both need a current app code or recovery code. Using one at sign-in leaves a one-time notice with how many are left.
-- **Side doors.** XML-RPC is closed (`hardening.php`). **Application passwords** (a sign-in to the REST API that would skip the second step) are off for the four roles and for anyone with a second step on. The club site does not use them: it uses the `X-Dojo-Secret` header.
+- **Side doors.** XML-RPC is closed (`hardening.php`). Hosting magic-login links are closed too (see "What is closed"). **Application passwords** (a sign-in to the REST API that would skip the second step) are off for the four roles and for anyone with a second step on. The club site does not use them: it uses the `X-Dojo-Secret` header.
 - **Reset.** A lost phone with no recovery codes: someone holding `dojo_reset_second_step` resets it from the list on the Second step screen. **Never your own** (use Turn off, which asks for a code). It is written to the audit log. *Later:* a second person confirms.
 - **If the only person who can reset is locked out**, the host-level fallback is to delete that person's rows `dojo_totp_%` from the `usermeta` table: with WP-CLI (run from the WordPress folder that holds `wp-config.php`): `wp user meta delete <user> dojo_totp_secret`, or with the host's database tool: `DELETE FROM wp_usermeta WHERE user_id = <number> AND meta_key LIKE 'dojo_totp_%';` (the table prefix may differ). Which of these the host offers is not confirmed.
 - **32-bit PHP.** The host (Wasmer) runs a 32-bit PHP: whole numbers stop at about 2 billion and `pack()` formats `J`, `P`, `q`, `Q` are an error. `totp.php` writes the step as two 32-bit halves. Health shows the word size.
 - **Errors fail closed.** If an unexpected PHP error happens while checking a code, the error class and message go to the server's error log (never a code or secret), nothing is changed, and the person sees a clear message instead of a blank "critical error" page. At sign-in they are not let in.
 - **Not covered.** A fake login page can relay a code (this is the known weakness of app codes, which passkeys would resist). The Check a code and sign-in counters can be raced by two requests at the same instant, which allows at most a few extra guesses at a 6-digit code.
-- **Testing.** The arithmetic was checked against the RFC 6238 published test codes, and the rules (replay, pause, recovery codes, salt change, reset, login) with a throwaway script and a pretend WordPress.
+- **Testing.** The arithmetic was checked against the RFC 6238 published test codes (the secret `12345678901234567890`, with six-digit codes `287082` at time 59, `081804` at 1111111109, `050471` at 1111111111, `005924` at 1234567890, `279037` at 2000000000 and `353130` at 20000000000). The rules (replay, pause, recovery codes, salt change, reset, login) were checked with a throwaway script and a pretend WordPress that is **not kept in the repo**. A real test suite is an open suggestion (see `AGENTS.md`).
 
 ## Roles and permissions
 
@@ -99,11 +99,11 @@ Code checks **permissions**, never role names. For now there are six:
 
 The built-in **Administrator** role gets all six, because WordPress cannot stop an administrator granting themselves anything. Roles: Champion, Safeguarding Officer, Technical Mentor, Mentor, Volunteer, Committee, Webmaster. One person can hold several. The Webmaster cannot read the audit log: the log is what keeps that role accountable.
 
-Not built yet: the guard rails (nobody changes their own roles; only the Champion or Safeguarding Officer grants registry access), rate limiting.
+Not built yet: the guard rails (nobody changes their own roles; only the Champion or Safeguarding Officer grants registry access), wp-login protections (lockout for wrong passwords, strong passwords, idle timeout), a second person confirming a second-step reset, and rate limiting.
 
 ## The audit log
 
-A table (`{wp_prefix}dojo_audit`) records important actions: plugin activated, settings changed (which fields, never the values), secret regenerated (which scope, never the secret).
+A table (`{wp_prefix}dojo_audit`) records important actions: plugin activated, settings changed (which fields, never the values), secret regenerated (which scope, never the secret), years created, updated, ended and deleted, sessions added, updated, moved, cancelled and reinstated (including bulk), codes made and deleted (counts only), the cleanup job, and the second-step events below.
 
 - Each entry has a **summary** that names a role, never a person, and a **private detail** naming the user.
 - Entries are **chained**: each stores a hash of itself and the previous entry. If an entry is edited or removed, the chain breaks and **Dojo Club > Audit log** shows "Chain check FAILED" with the entry number. This makes tampering visible, not impossible.

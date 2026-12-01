@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name:       Dojo Club
- * Description:       Runs a CoderDojo club: sessions, polls, quizzes, personas, library, members and more. Built and tested by CarrickDojo for any dojo.
+ * Description:       BEFORE ACTIVATING: make sure you know the administrator password. This plugin closes hosting magic-login links, so wp-login.php is the only way in. Runs a CoderDojo club: sessions, polls, quizzes, personas, library, members and more. Built and tested by CarrickDojo for any dojo.
  * Version:           1.14.0-dev
  * Requires at least: 6.8
  * Requires PHP:      8.3

@@ -138,7 +138,7 @@ Tables are created and updated by `dbDelta` when the plugin is activated, or on 
 - the plugin, PHP and WordPress versions, and whether the schema is up to date;
 - each table: exists or MISSING, whether its indexes and expected columns are present (and old columns gone), and its row count;
 - the database server version, and whether `GET_LOCK` works (the audit log uses it);
-- the REST prefix, pretty permalinks, and whether the live and test secrets are set;
+- the PHP word size (32-bit or 64-bit: see `AGENTS.md`), the REST prefix, pretty permalinks, and whether the live and test secrets are set;
 - the cleanup job: scheduled, when it last ran and what it removed, and a warning if it is overdue;
 - the second step: libsodium available, the WordPress salts set properly in `wp-config.php`, and how many of the four roles have set one up (numbers only, never names);
 - whether there is a persistent object cache, and whether WP-cron is switched off in favour of real cron.

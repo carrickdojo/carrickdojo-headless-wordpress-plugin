@@ -47,7 +47,8 @@ Tags used below: **Decided** (you said so), *Suggested* (my proposal, not yet ag
 - **Decided. 8 recovery codes**, shown once, stored hashed, each usable once. Turning the second step off and making new recovery codes both need a current code.
 - **Decided.** A lost phone is reset by one of those same four roles (permission `dojo_reset_second_step`), **never for yourself**, and every reset is recorded in the audit log. **Decided:** the extra safeguard (a second person confirms) **will be added later.**
 - **Decided.** A **trusted device** may be remembered, for **a few days at most.** *Suggested:* 3 days, as a setting. Not built.
-- **Open.** Two-factor on hosting accounts (Wasmer, Vercel, GitHub, DNS) is coming soon.
+- **Decided.** wp-admin is entered **only at `wp-login.php`** (password plus the second step). Wasmer's magic-login link (`/wasmer/v1/magiclogin`) is **deliberately not allowed through** the REST closure: it would sign someone in without the second step. Setting a password for the administrator account is a prerequisite for installing the plugin, and the install docs say so.
+- **Open.** Two-factor on hosting accounts (Wasmer, Vercel, GitHub, DNS) is coming soon, and matters more because anyone in the Wasmer account is the root of trust.
 - *Suggested.* Registry data is read only in wp-admin. The public API accepts new registrations only, and never returns them.
 - *Suggested.* Cloudflare notes carried over: `club.` and `cms.` are DNS only. If either is ever proxied, bypass the cache for the API and read visitor IPs from the proxy header.
 
@@ -305,12 +306,23 @@ It reads sessions, polls, policies, proposals, the blog, finance, pathways, the 
 2. The plugin sets the `/json` prefix itself.
 3. Any leftover 0.4 tables are dropped by hand.
 
-## 13. Suggested phases (not agreed)
+## 13. Build phases (working plan)
 
-1. Core: dojo year and sessions, access, polls, personas, hardening, test data. Replaces 0.4. (Hardening, secrets, roles, settings and the audit log are done.)
-2. Quizzes, showcase, library, achievements list and pathways content, and Messages (it replaces the theme's contact form).
-3. Registry (registration form, guardians, mentors), members, badge cards, check-in, session sheet, rota, belts and achievements progress, persona merge. Only after the retention policy and legal review.
-4. Blog, policies, proposals, finance.
+The build runs in nine phases. This is the working plan as of 1 Dec 2026: the order can change, and each phase is built in small patches that are each approved first. Status is kept in step with the code.
+
+| # | Phase | What it covers | Status |
+| --- | --- | --- | --- |
+| 1 | Foundation | Settings, the live and test secrets, the `stadas` route, hardening, roles and permissions, the audit log, the Health panel, the live and test scope | **Done** |
+| 2 | Sessions and access | Dojo years (New Year, End Year), sessions and one-off sessions, the session read routes, session codes, code sign-in with tokens, the daily cleanup job | **Done** |
+| 3 | Staff security | The second step for wp-admin (authenticator-app codes, recovery codes). Still to build: the guard rails (section 4), wp-login protections (lockout, strong passwords, idle timeout), removing roles when a mentor leaves, and a second person confirming a reset | **In progress**: the second step is built and live-tested |
+| 4 | Polls and personas | Polls (section 7), personas and their recovery codes, the merge | Not started |
+| 5 | Quizzes, projector screen and showcase | Quiz runs, the projector and mentor screens, the session showcase | Not started |
+| 6 | Club content | Library, pathways and achievements content, Messages | Not started |
+| 7 | Registry | Registration form, guardians, mentors, consents. **Only after the retention policy and legal review** | Not started |
+| 8 | Members, badges and Tonight | Members, badge cards and QR check-in, the Tonight screen, rota, belts and achievements progress | Not started |
+| 9 | Publishing and records | Blog, policies, proposals, finance, breach and committee records | Not started |
+
+Transition note: there is no import from 0.4 (section 12).
 
 ## 14. Open items
 

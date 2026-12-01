@@ -8,16 +8,18 @@ It is the only addition to a default WordPress site. WordPress is **headless**: 
 
 ## Status
 
-Early development (`1.0.0-dev`). Built so far: club settings, the live and test secrets, a status route, hardening, roles and permissions, a tamper-evident audit log, a Health panel, dojo years (New Year, End Year) with their sessions and one-off sessions, read routes for sessions, session codes, code sign-in and a daily cleanup job, and a second step (authenticator-app codes and recovery codes) for signing in to wp-admin. Everything else is design.
+Early development (the version is in the plugin header). Phases 1 and 2 are done and phase 3 (staff security) is under way: see the phase list in section 13 of `docs/design.md`. Built so far: club settings, the live and test secrets, a status route, hardening, roles and permissions, a tamper-evident audit log, a Health panel, dojo years (New Year, End Year) with their sessions and one-off sessions, read routes for sessions, session codes, code sign-in and a daily cleanup job, and a second step (authenticator-app codes and recovery codes) for signing in to wp-admin. Everything else is design.
 
 ## Docs
 
 - [docs/design.md](docs/design.md): the full proposal: what the plugin will do, what is decided and what is open.
 - [docs/security.md](docs/security.md): secrets, the REST API, what is closed, roles and the audit log.
 - [docs/data.md](docs/data.md): the database tables and the live and test scope rule.
-- [AGENTS.md](AGENTS.md): working rules and commands for people and AI agents.
+- [AGENTS.md](AGENTS.md): working rules, commands, and the **handoff**: where the build is, how a change travels to the live site, and the host's quirks. Start here if you are picking this up.
 
 ## Install
+
+> **Before you install or activate: make sure you know the administrator password.** The plugin closes hosting "magic login" links (for example Wasmer's), so `wp-login.php` with a password becomes the only way into `wp-admin`. If you only ever used the magic link, set a password first (Users > Profile). Also have a second administrator account ready, and know how to deactivate a plugin from your host's panel (the way back in if anything goes wrong). When you set up a second step, save the recovery codes straight away.
 
 Needs WordPress 6.8+ and PHP 8.3+. Build the zip (see `AGENTS.md`), upload it at Plugins > Add New > Upload Plugin, activate it, then open **Dojo Club > Settings** to generate the live and test secrets. The headless theme must not be active.
 
