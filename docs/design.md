@@ -1,284 +1,316 @@
-# Dojo Club: design (1.0)
+# Dojo Club plugin: full proposal (1 Dec 2026)
 
-A WordPress plugin for CoderDojo clubs: sessions, anonymous polls, quizzes, RFCs, session projects, a lending library and ninja accounts. Built and tested by CarrickDojo, for use by any dojo. The club name and local rules are settings.
+**Status: draft for approval. Nothing is built.** Workflow is unchanged: nothing is built without an explicit yes to a specific step, one small step at a time, changes as `git apply` patches, every command with its folder and a one-line description.
 
-The plugin is the **source of truth**: it stores the data, validates it and enforces the rules. A separate front end (for CarrickDojo, the SvelteKit club site) displays it and calls the plugin's API.
+Tags used below: **Decided** (you said so), *Suggested* (my proposal, not yet agreed), **Open** (needs a decision).
 
-Replaces CarrickDojo Polls 0.4. See [Migration](#migration-from-04).
+This proposal replaces the 1.0 design on the `dojo-club` branch where they differ. That design was written before these decisions.
 
-## Principles
+## 1. Purpose and scope
 
-1. **Children first.** Collect as little as possible, delete it as early as possible, and never link a vote to a person.
-2. **Authored content in post types, live data in custom tables.** Things mentors write (sessions, polls, proposals, library items) get WordPress editing and revisions. Things that happen during a session (codes, votes, loans) go in lean tables.
-3. **The plugin owns the rules.** Validation, timing, scoring, approvals and privacy are enforced here, never only in the front end.
-4. **No other plugins needed.** Only WordPress core and this plugin.
-5. **Test data lives beside live data, but can never touch it.** See [Test data](#test-data).
-6. **Versioned API.** `/dojo/v1/`, so the front end and plugin can change independently.
+- **Decided.** One WordPress plugin, "Dojo Club", is the **only addition** to a default WordPress site. No theme, no ACF, no other plugins.
+- **Decided.** It manages the whole dojo: sessions, polls, quizzes, personas, pathways and achievements, library, members, registry, messages, blog, policies, proposals, administration and finance.
+- **Decided.** WordPress is headless. It is reachable only through wp-admin and the club site's server on Vercel. The club site displays and stores nothing, and passes registration data straight through without logging it.
+- **Decided.** The plugin takes over the headless theme's remaining job: the contact form (as **Messages**). The theme's **pages and projects are retired.** "Projects" becomes a tag on blog posts.
+- **Decided.** Irish data law applies. We collect nothing we have no requirement to collect.
+- **Decided.** Other dojos run on different days, times and places, so day, time, venue, capacity and ratio are **settings**, not fixed values.
+- **Decided.** We will trial many different approaches, so rules (belts, pathways, achievements) are stored as **data**, not hard-coded.
+- Official repo: `carrickdojo/carrickdojo-headless-wordpress-plugin`, mirrored from `blobiddy/carrickdojo-polls` with full history. `main` is plugin 0.4 (frozen). `dojo-club` holds the 1.0 skeleton. Plugin 0.4 stays installed until the import is confirmed.
 
-## Terms
+## 2. Principles
 
-| Term | Meaning |
-| --- | --- |
-| **Session** | One club meeting on a date, e.g. Tuesday 19:00–20:00. |
-| **Session code** | A printed one-night code. Member (`RED-TIGER`), mentor or screen (`RED-TIGER-BLUE-OWL`). |
-| **Account** | A WordPress user. Mentors already have one; ninjas aged 13+ can ask for one. |
-| **Persona** | A made-up name from approved word lists (`Cosmic-Kernel-Duke`), never typed freely. |
-| **Poll** | One question. |
-| **Questionnaire** | A group of polls with an intro. Kind: `questionnaire`, `rfc` or `quiz`. |
-| **RFC** | Request for comment: voting rounds about a **proposal**. |
-| **Quiz** | A questionnaire run live, with correct answers, timings and scores. |
-| **Result** | A poll's tally, kept after the individual votes are deleted. |
-| **Session project** | A project a ninja submits on the night, for the showcase and code review. |
-| **Library** | Items the dojo lends out, with copies, loans and reviews. |
+1. Children first: collect little, delete early, never link a vote to a person.
+2. The plugin owns the rules (validation, timing, scoring, approvals, privacy). The front end displays.
+3. Personal data lives only in **Registry**, **Members**, **Messages** and staff identities in the private audit detail.
+4. Everything members write is **pending** until a mentor approves it.
+5. Simple storage: no excess joins, no over-engineering.
+6. Versioned API at `/dojo/v1/`, with a **live** and a **test** secret (both stored hashed).
 
-## People and access
+## 3. Security
 
-### Who signs in, and how
+- **Decided.** Every route needs the secret. There are **no public routes**, including results and policy documents. The browser only sees what the club site sends.
+- **Decided.** The plugin closes the other doors: core REST routes for logged-out visitors, XML-RPC and the public front page. The plugin sets the `/json` REST prefix itself.
+- *Suggested.* Personal responses are sent `private, no-store`.
+- *Suggested.* Rate limits use the theme's pattern: the club site forwards the visitor's IP (`X-Client-IP`) with a shared secret that the plugin checks. Spam: honeypot field, rate limit, mentor approval. No Google reCAPTCHA.
+- **Decided.** Email goes through WordPress's `wp_mail()`. The provider (Resend today) is configured at site level, and the plugin doesn't depend on it. See **Notices and email** in section 10 for the rules on what is sent.
+- **Decided. Two-factor sign-in uses passkeys (WebAuthn).** It applies to the **Safeguarding Officer, Champion, Webmaster and Technical Mentor.** The plugin **warns** when a person in one of those roles has no passkey, but lets work continue, so we can test. On Firefox on Linux there is no built-in platform passkey, so this means a hardware key or a password-manager passkey.
+- **Decided.** **No authenticator-app code (TOTP) for now.** We may come back to it.
+- **Decided.** A **trusted device** may be remembered, for **a few days at most.** *Suggested:* 3 days, as a setting.
+- **Decided.** A lost passkey or device is reset by one of those same four roles. **Decided:** the extra safeguards (never for yourself, a second person confirms) **will be added later.** *Suggested:* every reset is recorded in the audit log.
+- *Suggested.* Recovery codes (shown once, stored hashed) as a backup for a lost passkey.
+- **Open.** Which passkey library to use (candidates from earlier research: lbuchs/WebAuthn MIT, its Report URI fork, web-auth/webauthn-framework). Two-factor on hosting accounts (Wasmer, Vercel, GitHub, DNS) is coming soon.
+- *Suggested.* Registry data is read only in wp-admin. The public API accepts new registrations only, and never returns them.
+- *Suggested.* Cloudflare notes carried over: `club.` and `cms.` are DNS only. If either is ever proxied, bypass the cache for the API and read visitor IPs from the proxy header.
 
-| Who | Signs in with | Notes |
+## 4. People, roles and access
+
+### Roles
+- **Decided.** Champion, Safeguarding Officer, Technical Mentor, Mentor, Volunteer, Committee, and a **separate Webmaster** role (holds the keys, secrets and resets). One person can hold several roles.
+- **Decided.** Mentor accounts are created by the **Champion, Safeguarding Officer or Technical Mentor**, from the approved registry record. The Champion or Committee approves a mentor.
+- **Decided.** Guard rails: only the Champion or Safeguarding Officer grants registry access and the Champion and Safeguarding Officer roles. Nobody changes their own roles.
+- **Decided.** wp-login protections: lockout, strong passwords, short idle timeout. Roles removed when a mentor leaves, and optionally lapsing when vetting expires.
+- **Decided.** The Webmaster can't be restricted by the plugin, so the control is the audit log, process and minimal data. *Suggested:* a hash-chained audit log, a separate admin account, and the Webmaster named in the privacy notice.
+- **Decided. Ninja mentor (youth mentor).** A ninja can also hold a limited helper role. It sits **halfway between a ninja and an adult mentor.** The **Champion approves it.** They stay a ninja (the guardian's registration and consent stay as they are, no second record). They get **broad access to club functions but no personal information**: no registry, no member records, no messages.
+- *Suggested.* Ninja mentors are not counted in the mentor-to-ninja ratio, have a named supervising mentor and are never alone with ninjas. They are shown on the rota as "ninja mentor". The role could be earned through a belt or an achievement, as an option. **Open:** exactly what they can do, and any minimum (belt or age).
+- **Decided (parked).** Other under-18 helpers who are not ninjas: a possible future addition. The design only needs to avoid blocking it (year of birth stored, role held as data).
+
+### Ninja tiers and sign-in
+- **Decided.** Under 13: a member record maintained by mentors, a limited view (belt, achievements, progress) and personas. Under 16: an account with parental permission. Under 18: an account allowed. Ireland's digital age of consent is 16, which a Safeguarding Officer review should confirm.
+- **Decided.** Every member has a **physical badge with a QR code.** Scanning on the site during an active session signs a ninja in and **is also the check-in** (attendance, recorded in the registry). **Mentors can check in with their QR code too, but they need a password to sign in**, so a lost mentor badge cannot open member records. Session codes also still exist (member, mentor, screen), for visitors and forgotten badges.
+- **Decided.** The QR holds a random revocable token, kept out of server logs (after a `#` in the address). Viewing needs only the badge, and editing a profile could need a PIN or mentor presence. A forgotten-badge member gets a one-night code from a mentor, and the mentor ticks attendance by hand. A lost or replaced badge is revoked and a new QR code is printed onsite, quickly and easily.
+- **Decided.** Personas are a **separate sign-in with their own recovery code.** The server never stores which member uses which persona. The only exception is a mentor merging a persona into a member at the ninja's request (see section 6).
+- **Decided.** Public access to member records is very restricted. **Mentors see all member records.** Under-13s can't edit their own record, and a mentor assigns their achievements and progress.
+
+## 5. Data categories (15)
+
+| # | Category | Contains | Personal data |
+| --- | --- | --- | --- |
+| 1 | **Sessions** | dojo years (two halves), sessions (cancelled or changed, topic), rota, the session showcase (projects) | no (rota links to staff members) |
+| 2 | **Access** | session codes, sign-in tokens, badge QR tokens (hashed), passkeys, lockouts | badge token points to a member |
+| 3 | **Polls** | polls, questions, votes, voted, results, member-submitted polls | no |
+| 4 | **Quizzes** | quiz runs, answers and points | no |
+| 5 | **Personas** | persona, avatar seed, stats, belt, pathway and achievement progress assigned by mentors, recovery code (hashed) | no (goal) |
+| 6 | **Library** | books, equipment and other items, copies, loans, reviews | no (persona text and avatar) |
+| 7 | **Members** | preferred name, avatar, working on, projects, links, stats, belt, pathway and achievement progress, computed flags from the registry | **yes** |
+| 8 | **Registry** | ninjas, guardians (one guardian can have several ninjas), mentors (vetting, training, emergency contact), volunteer and mentor interest from guardians, consents with versions, attendance and check-ins, collection permissions and collection checks, emergency events, rights requests, policy acknowledgements, printable session sheet | **yes** |
+| 9 | **Messages** | "Get in touch" messages from the website: name, subject, message, optional phone and email, consent | **yes** |
+| 10 | **Blog** | posts, featured images, tags, category, pending queue | public byline if chosen |
+| 11 | **Policies** | public policy documents: safeguarding, charter, technology use, privacy | no |
+| 12 | **Proposals** | Markdown plus metadata, status lifecycle, voting rounds linked to polls | no |
+| 13 | **Administration** | audit log, roles, approvals queue, notice settings, retention and breach records, settings (venue, contact details, capacity, ratio), test-data flags | staff identities (private detail) |
+| 14 | **Finance** | annual summary (per dojo year) | no |
+| 15 | **Pathways** | schemes (belts and others), levels and requirements, paths and steps (links), the public achievements list | no |
+
+Also accepted into scope: attendance and check-in, a mentor-to-child ratio check, consent records with versions, rights-request log, collection permissions, vetting and training expiry reminders, notices to parents (via `wp_mail`), policy acknowledgements, and belts, pathways and achievements (see section 6). **Open:** breach log, committee records. (Equipment is covered by the Library. Capacity is decided, see section 6. There is no waiting list for now.)
+
+## 6. Category notes
+
+### Sessions (decided)
+- **Dojo Year is a stored record** and follows the academic year. It has **two halves**: September to Christmas, and Christmas to summer. The number of halves is a setting, so other dojos can differ. Reports, finance summaries, the yearly registration and the rota all hang off the dojo year.
+- **Club settings, held once:** weekday, start and end time, venue (name and address), contact details, capacity and ratio. Sessions, notices and the privacy notice all read from these. Any single session can override the time or venue (a changed or moved session).
+- **Capacity: 50 ninjas, and 13 ninjas per mentor.** Both are settings, and **the lower of the two always applies.**
+- **When full:** registration is always open unless full. When full, the registration form closes and shows a "full, please contact us" message. This is handled **by phone**, as it is today (it hasn't happened yet). **No waiting list for now.**
+- *Suggested (you said OK):* registrations for the dojo year decide when the form closes. Check-ins decide the warning on the Tonight screen.
+- **Setup flow:** choose the dojo year, set the weekday, time and venue, tick the breaks (school holidays and closures) on a calendar, then **Generate year**. Sessions are created as drafts, and nothing is live until confirmed. **Copy last year** rolls the dates forward.
+- **Each session** has a date, times, venue, status (planned, cancelled, changed), an optional topic, a public message, a rota, a test flag, and its codes and check-in.
+- **Quick actions:** cancel with a public message, move a date, bulk edit.
+- **Test mode:** a flag keeps test sessions and votes out of reports.
+
+### Rota (decided in outline, to be refined later)
+- **Decided.** The rota will be refined later. The first version includes: showing who is **unavailable** as well as who is on, an **automatic warning** when a session has too few mentors for the ratio, **volunteers on the rota the same way as mentors**, and **cover requests** ("can't make it, need cover") as a feature.
+- *Suggested.* Mentors can sign themselves up for sessions, and a coordinator (for example the Champion) can assign people too. Both work, and the details are for the later refinement.
+- The rota feeds the ratio check and the Tonight screen's "mentors on site against the rota".
+
+### Tonight screen (decided, details suggested)
+- **Decided.** The live check-in count is a **public data point** (a number only, no names). It is shown on the session screen and on the club site. It reaches the public through the club site, so "no public routes" still holds.
+- **Decided.** An **emergency button** ("fire drill / evacuate"): it shows the session sheet (who is on site and mentors' emergency contacts) and records the event (when, and which role pressed it).
+- **Decided.** The **collection check is optional per child.** A parent can request it on the registration form. A child with the request shows a collection tick on Tonight at the end of the session, and a child without one doesn't. Nothing is ticked for everyone by default.
+- **Decided.** Mentors can **see the session's personas** (the personas active in tonight's session).
+- *Suggested.* The top bar shows date, venue, start and end session, and a live indicator. Counts: ninjas checked in against capacity, mentors and volunteers on site, the ratio against 13, and a warning if either limit is passed. Lists: checked in (name and tier, under-13s marked), expected but not here, mentors on site against the rota, and tonight's personas.
+- *Suggested.* Actions: check in by hand (forgotten badge, one-night code), print the session sheet, show, rotate and print session codes, a log of failed badge scans, start a quick poll or quiz, and close session (ends the live codes and deletes tonight's tokens).
+- Only mentors (signed in with a password), the Champion and the Safeguarding Officer see Tonight. Names show only to roles that may see members.
+
+### Badge cards (decided in outline, to be extended later)
+- **Decided.** Cards are printed on a **normal printer**. A mentor can **print one or many**, choosing which members, with fine-grained control.
+- **Decided.** The badge card will be **extended in a future update.**
+- *Suggested.* Any mentor can revoke a lost card and print a new one on the spot. Reprints and revokes are recorded in the audit log by role.
+
+### Personas (decided)
+- Made only during a valid session, from word lists held by the **front end**. The plugin checks only a persona's shape (2–4 words, allowed characters, length, not code-like). That is a known exception to "the plugin owns the rules".
+- An **avatar seed** (random, 16×16 pixel art, drawn by the front end) is copied to projects, reviews and posts so the avatar survives the persona.
+- **Decided.** Stats are totals (points, counts of quizzes and projects, and a plain "polls taken" count with no detail). **Pathways, belts and achievements may be assigned to a persona**, by a mentor.
+- **Decided.** The merge is **purely a mentor function.** A ninja who wants the persona's activity recorded on their record (purely for running the club, for academic progress) **asks a mentor and tells them the name of the persona they used.** The mentor finds it among the session's personas and merges it into the member. The ninja starts it, the mentor does it, and nothing is matched automatically.
+- **Decided.** **The persona ends after a merge.** Its sign-in stops and it is removed.
+- *Suggested safeguards:* the merge is **one way and leaves no link behind.** It copies the progress to the member record. The server stores no record of which persona became which member. The audit log records only that a merge happened, by role, with no names. Projects and reviews already posted stay as plain text with the avatar.
+- *Suggested.* A persona has no attendance, so session counts for a belt can't be computed. A mentor confirms them by hand on a persona, and after the merge the member's computed count applies.
+- Deleted **6 months after last use**, with a "deleting soon" flag in the final month. A persona can be "marked to keep". Projects and reviews stay as plain text plus the avatar. Project links must point to the project itself, never to a profile page.
+- **Open:** the recovery code details and the full persona design. We said we'd look at personas in detail after members.
+
+### Members (decided)
+Types: ninja, mentor, committee, volunteer. A member record has computed fields from the registry (one way, never written back) and editable fields (13+ can edit). It holds personal data and needs parental consent for under-16s. It also holds the member's **belt, pathway and achievement progress** (see below). **Open:** final field list.
+
+### Pathways, belts and achievements (decided, details suggested)
+- **Decided.** The current belt system is kept: eight belts (White 5 sessions, Yellow 10, Blue 15, Green 20, Orange 25, Red 30, Purple 35, Black 40 total sessions, at least 5 more since the last belt), plus set projects and skills, presentations from Yellow, mentor-approved game plans for Red and Purple, support from at least three mentors for Black, and a public ceremony. (Source: the CarrickDojo ninja advancement guidelines.)
+- **Decided.** There are **pathways** (tracks of projects and tools, using Raspberry Pi project tracks plus our own custom paths linking our favourite projects and tools) and **achievements**, which are separate things. **Belts denote your level.** A member's title can combine the two, for example "blue belt web programmer".
+- **Decided.** **Achievements are a core club function.** There is a **public list of achievements, and it grows over time** (so the list is data that mentors add to, not fixed in code).
+- **Decided.** We will trial many approaches, so rules are data, and the solution is future-proofed now.
+- *Suggested.* **Scheme:** a named, versioned set of levels (for example "Belts 2026"), each with a name, colour, order and requirements. Belts are the first scheme. Several schemes can exist, and one is active.
+- *Suggested.* **Requirement types:** `sessions` (a total, or a number since the last level), `step` (a path step done), `presentation`, `plan-approved`, `mentors-agree` (a number of mentors), and `custom` (a label a mentor ticks by hand). An unknown type shows as a manual tick, so new ideas never break old data.
+- *Suggested.* **Path:** one record with an ordered list of steps held inside it, like poll questions. Each step has a title, a difficulty level and a link to a project, tool or resource. **Links only**, https and allowlisted (for example projects.raspberrypi.org). Raspberry Pi content is never copied.
+- *Suggested.* **Achievement:** a named award in the public list, with a short description, an optional picture (approved images only) and the date it was added. Giving one to a member or persona records the achievement, the date and the confirming mentor.
+- *Suggested.* **Progress** lives on the member record, or on a persona until it is merged: scheme and version, level, step, the date confirmed, and the confirming mentor. Changing a scheme creates a new version, so earlier awards stay valid. Session counts are computed from check-ins and never stored.
+- **Open:** whether paths belong to belts, are topic tracks across belts, or both. Who confirms a step (any mentor, or the ninja marks and a mentor confirms). Whether paths are public to browse. Whether the plugin tracks the belt process (applied, projects submitted, presented, mentors agreed, awarded) or only the awarded belt. Whether belt session counts are settings. The first list of achievements.
+
+### Registry (decided and open)
+- Visible only to the **Safeguarding Officer and Champion.**
+- A parent or guardian registers a child through an online form on the club site. A mentor approves it. **Everyone registers again for each dojo year**, with a new notice and fresh consent, and the Google form data is deleted. Registration is always open unless full (see Sessions).
+- **Decided.** The registration form asks for **the main bits only.** The current Google form is much out of date, so it is a reference, not a template (its questions are recorded in `registration-form-2026-27-fields.md`).
+- **Decided.** **A parent or guardian can register several children (siblings) in one go.** The guardian's details are entered once, then each ninja is added. One guardian record links to many ninjas.
+- **Decided.** **The guardian can say they would like to join as a volunteer or mentor**, as an option on the same form. It is an **interest only, a note for the Champion**: it creates no account and no role. Becoming a mentor or volunteer still goes through the normal approval (vetting, training, emergency contact, approved by the Champion or Committee), reusing the details already given.
+- *Suggested.* The registry holds one **person** record per guardian, linked to each ninja. Changing the guardian's phone or email changes it for all their children.
+
+**Registration field list (main bits only). Decided.**
+
+| Part | Field | Notes |
 | --- | --- | --- |
-| Ninja under 13 | session code | No account. |
-| Ninja 13–15 | session code, or account with parental consent | A mentor ticks "consent on file". Consent is collected offline. |
-| Ninja 16+ | account (preferred) or session code | |
-| Mentor / volunteer | WordPress account, or a session code on a shared laptop | |
-| Projector | screen code | Live counts and quizzes only. |
+| Guardian (once) | Name | required |
+| | Phone | required |
+| | Email | required |
+| | Second emergency contact (name, phone) | optional |
+| | Email updates | optional, yes or no |
+| | Volunteer or mentor interest | optional, a note only |
+| Each ninja | Name | required |
+| | **Year of birth** | required. Not an age band. The tier is worked out from it. |
+| | "Is there anything we should know to keep your child safe at the dojo? For example allergies, a medical condition or extra support needed." | optional, one text box. Replaces the old medical question. **Appears on the printed session sheet** (destroyed after each session). |
+| | Collection check requested | optional, yes or no (see Tonight screen) |
+| Consents | Policies read, rules and acknowledgements | **placeholders only.** The wording is to be adjusted and **confirmed with the other mentors and the Safeguarding Officer** before it goes in. The plugin stores the approved wording with a version and date. |
 
-The age bands and the consent age are **settings** (GDPR lets each country choose 13–16; Ireland is 16). Only the **band** is stored, never a date of birth. A mentor moves an account from 13–15 to 16+.
+- **Decided.** Dropped from the old form: previous experience, interests, computer experience, how they heard of us, laptop request and WhatsApp consent. (Ninjas can record their interests on their member record.)
+- **Open (consent wording).** The old "child can't leave unless collected by a parent or guardian" consent sounds off, and sits badly with the optional collection check. The rule and the check need to agree. The "under 12 accompanied" rule also differs from the plugin's tiers (under 13, 16, 18) and needs reconciling.
+- **Open (health data).** The safety box is health data. It needs a stated purpose, a retention rule and a legal basis in the retention policy.
 
-### Dojo roles
+**Mentor and volunteer field list. *Suggested*, awaiting your OK.**
 
-Adults with WordPress accounts get one or more **dojo roles**, set as tick boxes on their user profile. Each role grants plugin capabilities:
-
-| Role | Can |
-| --- | --- |
-| Champion | Everything, including settings, secrets, backup and restore. |
-| Safeguarding Officer | Approvals, delete any content, accounts, privacy tools, audit log. |
-| Technical Mentor | Settings (not secrets), test data tools, health check. |
-| Mentor | Sessions, codes, polls, quizzes, RFCs, library, projects, approvals. |
-| Volunteer | Library desk, print codes. |
-| Committee | Results, reports, proposals. |
-
-### Ninja accounts
-
-- A WordPress user with the `dojo_ninja` role, which has **no capabilities**: blocked from WP admin, the admin bar and `wp-login.php`. Ninjas sign in only through the front end.
-- **No real data:** a username (must not be a real name), a password, a persona. No email.
-- Requested on the front end, then **approved by a mentor**, who sets the band (and consent for 13–15). Mentors can also create one directly.
-- A mentor resets passwords (there's no email).
-- Band and consent are user meta: `dojo_band` (`13-15` / `16+`), `dojo_consent` (yes / no).
-- Usernames are never exposed: no author archives, no user listings, no `?author=` redirects for ninjas.
-- Deleted after a set time without signing in (setting), or on request, using WordPress's own user deletion and privacy eraser.
-
-### Authentication
-
-- **Accounts:** username and password, checked with WordPress's own `wp_authenticate()`. Passwords are hashed by WordPress.
-- **Session codes:** checked against that session's codes.
-- Both give a **sign-in token**: random, 32 bytes, stored only as a SHA-256 hash, expiring at the end of the session (codes) or after a set time (accounts).
-- **Rate limits:** wrong codes and wrong passwords are counted per session and per username, with a lockout. WordPress doesn't do this itself.
-- **Sign out everywhere** for accounts; **sign everyone out** for mentors.
-
-### Front-end secret
-
-The front end's server calls the API with a secret in the `X-Dojo-Secret` header. There are **two secrets**:
-
-- **Live secret:** used by Production. Sees live data only.
-- **Test secret:** used by local development and previews. Sees test data only.
-
-Both are stored as SHA-256 hashes in WordPress options (no `wp-config.php` access needed).
-
-## Data
-
-### Post types (authored, with revisions)
-
-| Post type | Fields |
-| --- | --- |
-| `dojo_session` | date, start, end, status (`scheduled` / `cancelled` / `changed`), message, `test` |
-| `dojo_questionnaire` | session (none = always open), kind (`questionnaire` / `rfc` / `quiz`), opens, closes (none = never closes), intro (content), proposal and round (RFC only), status (`pending` / `approved`), `test` |
-| `dojo_proposal` | text (content; revisions are its history), status (`draft` / `comment` / `voting` / `accepted` / `rejected` / `review` / `withdrawn`), `test` |
-| `dojo_item` | title, description, category (`book` / `kit` / `board` / `tool` / `other`), photo (media library), age guide |
-
-Sessions are **explicit records**. "Generate term" creates them from the weekly rule in settings, skipping breaks; any one can then be cancelled or changed.
-
-Ninja- and mentor-created polls, quizzes and RFCs are `pending` until a mentor approves them. Content created by a mentor is approved straight away.
-
-### Custom tables
-
-All names are prefixed `{wp_prefix}dojo_`.
-
-**polls**
-
-| Column | Notes |
-| --- | --- |
-| `id` | generated |
-| `questionnaire_id`, `position` | |
-| `type` | `yes-no`, `choice`, `scale`, `quiz` |
-| `text` | |
-| `options` | JSON list (choice and quiz) |
-| `multiple`, `ordered` | choice only |
-| `scale_min`, `scale_max`, `scale_step`, `label_min`, `label_max` | scale only |
-| `correct`, `seconds`, `points`, `code`, `code_language` | quiz only |
-
-Polls are **locked once their questionnaire opens**, so every vote matches the question that was asked.
-
-**Data levels** (worked out, not stored): yes-no = binary, choice = categorical, ordered choice = ordinal, scale = numeric.
-
-**Scale values** are stored as answered (e.g. 1–5). The front end can scale them for comparison.
-
-| Table | Columns | Kept |
+| Part | Field | Notes |
 | --- | --- | --- |
-| `codes` | session, code, kind (`member` / `mentor` / `screen`) | until the day after the session |
-| `tokens` | token hash, session, code or user, kind, expires | until expiry, or the day after |
-| `code_uses` | session, code or user, poll (no ID, no timestamp) | until the poll is finalised, or the day after |
-| `votes` | random ID, poll, answer, session date | until finalised, or rolled up |
-| `results` | poll, session date (always-open polls), counts JSON, total, finalised | forever |
-| `personas` | session, code or user, persona | the day after (codes); kept (accounts) |
-| `quiz_runs` | questionnaire, state, offsets | the day after |
-| `quiz_answers` | run, code or user, poll, answer, points | the day after |
-| `projects` | session, persona (text), title, links JSON (`kind` + URL), status, showcase order, `test` | forever; mentors can delete |
-| `item_copies` | item, label, condition (`good` / `worn` / `damaged`), status (`available` / `requested` / `on-loan` / `missing` / `retired`), notes | forever |
-| `loans` | copy, persona (text), requested session, loaned session, returned session, condition on return | forever |
-| `reviews` | item, loan, persona (text), stars (1–5), comment, session date, status | forever |
-| `logins` | username or session, failures, locked until | short-term |
-| `audit` | WordPress user, action, object, time | a set time (setting) |
+| Person | Name, phone, email | required |
+| | Role | mentor or volunteer (held as data) |
+| | Emergency contact (name, phone, relationship) | required. Goes on the session sheet. |
+| Vetting and training | Vetting status | none, in progress, cleared |
+| | Vetting date and expiry | drive the expiry reminders |
+| | Safeguarding training: date completed and expiry | |
+| | No vetting reference numbers or certificates | only the status and dates are stored |
+| Approval and status | Approved by (a role) and date | the Champion or Committee |
+| | Active, or left, with the date | |
+| | Policies acknowledged, with version and date | placeholders until the wording is confirmed |
 
-Link kinds: `scratch`, `game`, `web`, `github`, `proposal`, `other`.
+Not stored: address, date of birth, photo, availability (the rota holds availability).
 
-## Polls
+- The **session sheet** is printed before each session (who is on site, mentors' emergency contacts, each ninja's safety note) and destroyed after.
+- **Open:** a fully vetted, documented retention policy is needed **before any registry code.**
 
-- **Closing:** at `closes`, or early by a mentor. Finalising tallies the votes into a result and deletes the votes.
-- **Always-open polls** (no `closes`): votes are **rolled up into per-session results** the day after each session, then deleted. Trends ("last week", "last month") come from these. A member can vote again in each session. Votes can't be changed.
-- **Showing results:** a breakdown appears once a poll (or a period, for trends) has **5 or more votes**. Below that, only the total is shown. This applies while open, when closed, and to trends.
-- **One vote per code or account per poll per session.**
+### Messages (decided)
+- **Decided.** These are the **"Get in touch" messages from the website**, in their own section, separate from the registry.
+- **Decided.** The **Safeguarding Officer, Champion, Webmaster and Technical Mentor** can see and delete them. Nobody else can.
+- **Decided.** Messages are **deleted automatically after 90 days.** (It is a fixed, short period because manual deletion might not be properly observed over the summer.)
+- **Decided.** Form fields: **name (required)**, a **subject dropdown** with a list of subjects, a message, an **optional phone number**, an **optional email** (both optional, so a message may have neither), and a **consent checkbox.**
+- **Decided.** **New-message notice, notice only:** WordPress emails the readers "You have a new Get in touch message" with a link to wp-admin. The email carries no name, subject, phone, email or message text, so personal data stays in WordPress and is deleted at 90 days. (This now follows the general rules in **Notices and email**, section 10: the email is opt-in and can be part of the weekly digest.)
+- *Suggested.* The notice goes to the four reader roles. Unread messages show on the admin dashboard, with a warning before one reaches its deletion date.
+- *Suggested.* The consent checkbox must be ticked to send, and the consent wording and version are stored with the message. The form keeps the spam protections from section 3 (honeypot, rate limit).
+- *Suggested (draft of 5, a setting that can change without code):* Joining the Dojo; Volunteering or becoming a mentor; Sponsorship, grants or donations; Safeguarding or privacy (including data requests); General question. **Open:** your OK on this list.
 
-## Quizzes
+### Blog (decided)
+- Members aged 13 and over can submit **blog posts, polls and quizzes** from the front end.
+- Nothing is public until a mentor approves the post **and** its image in full.
+- The **byline is chosen per post**: the member's preferred name, or a persona name and avatar by default. No author link is stored. The **approver is responsible**, and is recorded with the approval date.
+- Featured image: the front end sanitises it. Server-side validation in the plugin may be added later, and pending images must stay unreachable.
+- Optional metadata: introduction, tags, category, freshness and AI assistance (both optional).
+- No comments.
 
-- Questions, correct answers, timings and points are stored in the plugin, and **the plugin does the scoring**, so scores can't be faked.
-- Automatic pacing from the start time, with mentor controls: start, pause, resume, extra time, skip, show leaderboard, end.
-- Speed bonus capped at about a third of the points.
-- Players see their own score; leaderboards show personas only.
+### Policies and Proposals (decided)
+- **Policies** are held in WordPress and read through the club site. They are the safeguarding documents, the charter, the technology use policy and the privacy policy. Each has a type, an approver, a review log and freshness, with revisions. *Suggested:* only the Safeguarding Officer's review makes a safeguarding document reviewed. **Open:** who approves the others.
+- **Proposals** have their own section: Markdown with metadata, and a lifecycle of draft, comment, voting, accepted, rejected, review and withdrawn. Each voting round is a poll linked to the proposal.
 
-## RFCs
+### Finance (decided)
+A very simple annual summary per dojo year, published openly. *Suggested:* category totals, not transactions, no donor names, approved by the Committee before it goes public.
 
-- A proposal moves through `draft` → `comment` → `voting` → `accepted` / `rejected` / `review` → (revised) → `voting`…, or `withdrawn`.
-- Each vote is a **round**: a questionnaire of kind `rfc` with its own polls, dates and result. Rounds never mix.
-- Comments on RFCs are on the backlog; for now RFCs get votes only.
+### Library (decided)
+A core club table covering **books, equipment and other items**: items, copies, loans (requested, approved, returned) and reviews, with the persona stored as text.
 
-## Session projects
+## 7. Polls: the simple model
 
-- A ninja submits a title and one or more links on the night. A mentor approves them, then they're shown in the **showcase** on the projector, in order.
-- Shown with the persona used that night. Only people signed in to that session (and mentors) can see them.
-- Kept forever. Mentors can delete them.
-- Full, detailed projects are **not** in the plugin: they're `.md` files on the front end. A mentor can turn a session project into one by hand.
+**Terms.** A **poll** is the whole thing, with one or more **questions**. A poll has a **kind**: `poll`, `quiz` or `rfc`.
 
-## Library
+**Storage.**
+- One WordPress record per poll (`dojo_poll`): title, intro, kind, `audience`, `session_on` (optional), `opens_at`, `closes_at`, `approval`, `test`, a `schema` number, **all questions as a list inside the record**, and the **results** written back when it closes.
+- `dojo_votes`: random ID, poll, question, answer (small JSON), `session_on`. No timestamp.
+- `dojo_voted`: one row per question a voter has answered. It has a generic `voter` hash, no ID and no timestamp, and is deleted when the poll closes.
+- No questions table, no results table, no joins.
 
-- A ninja taps **Borrow**; the copy becomes `requested` and appears in the mentor view to approve or decline.
-- A mentor marks it **Returned** at any later session, whatever code the ninja has then.
-- Loans are kept forever (for "most borrowed" and item history), recorded with the persona as text.
-- After a loan, the borrower can leave a **review**: 1–5 stars and a short comment. Reviews are approved by a mentor.
+**Audiences (first version):** `session` (signed in tonight), `members` (any signed-in member), `public` (anyone, one vote per browser token plus rate limits, labelled "open poll, unverified"). `guardians` (single-use links) is a later addition.
 
-## Free text
+**Answer formats.** **Decided.** First version: `yes-no`, `choice` (one or several), `scale`, `ranking`, `number`, `allocation`, `date`, and `choice` options with a picture. A quiz question is a `choice` question with `correct`, `seconds` and `points`. **Decided: no free-text answers**, so nothing typed by a voter is ever stored. Each format has a `type` and its own small settings inside the question, and a `schema` number lets formats be added later without changing the tables. *Suggested:* picture options use approved images only (same approval and sanitising as blog images), and `allocation` is "spread N points across the options".
 
-Project titles, review comments, ninja-written questions:
+**Rules.**
+- A poll is locked once it opens. States (`upcoming`, `open`, `closed`) are worked out from the times, never stored.
+- Open polls show totals only. With fewer than 5 votes, only the total is shown.
+- Votes have a session date only, never a time, and random IDs, so order can't be recovered.
+- Quiz answers store a duration (`elapsed_ms`) for the speed bonus, kept only until the day after.
+- **Public polls are informal** (feedback, fun, quizzes). **Public quizzes** are self-paced, with **no leaderboard and nothing stored about the player.**
+- Times are stored in UTC and shown in Dublin time. *Suggested naming:* `_at` for a date and time, `_on` for a date.
 
-- plain text only (no HTML or markdown), with length limits;
-- approved by a mentor before anyone else sees it;
-- links must be `https`, and are shown as links, never embedded.
+**Decided naming:** `poll`, `question`, `options`, `approval` (`pending` or `approved`), `state`, `results`, and routes `/polls`, `/polls/{id}`, `/polls/{id}/vote`, `/polls/{id}/results`, `/polls/{id}/close`.
 
-A basic word filter is on the backlog.
+## 8. Retention
 
-## Privacy rules
+| Item | Kept |
+| --- | --- |
+| Session codes, sign-in tokens | until the day after the session |
+| Quiz runs and answers | until the day after (stat totals remain) |
+| Votes and `voted` | until the poll closes |
+| Messages ("Get in touch") | **90 days, then deleted automatically** (readers can also delete sooner) |
+| Results, polls, showcase projects, library records | permanent. *Suggested:* a yearly mentor review |
+| Achievements list, pathways, schemes | permanent (they are the club's own content) |
+| Persona | 6 months after last use, unless marked to keep, or until merged into a member |
+| Registry, members | **to be set by a fully vetted, documented best-practice retention policy**, with a row per field: purpose, legal basis, who sees it, how long, how deleted |
 
-1. **No real names, emails, addresses or dates of birth.** Accounts hold a username, password, persona, band and consent tick.
-2. **Codes are handed out at random**, so a code doesn't identify anyone.
-3. **Votes never contain the code or account.** Code uses record only *that* a code voted, not how.
-4. **No timestamps on votes, loans, reviews or projects:** session dates only. Code uses have no ID or timestamp, so they can't be matched to votes.
-5. **5 or more votes** before any breakdown is shown.
-6. **Personas, not names,** built only from approved word lists. Personas that look like codes are refused. Personas are never linked to votes.
-7. **The projector needs a screen code**, so live counts never appear on the public internet.
-8. **Delete early:** see the "Kept" column above. Clean-up runs daily (WP-Cron) and on API calls, because WP-Cron only runs when the site is visited.
-9. **Secrets and tokens are stored as hashes.**
-10. **No tracking or analytics**, and no cookies besides sign-in.
-11. **Account data can be exported and erased** through WordPress's privacy tools.
+## 9. Privacy rules
 
-## Test data
+1. No real names, emails or dates of birth outside the registry, members and messages. The registry holds the year of birth. Outside it, only the age band is used.
+2. Votes never carry a code, account or persona, and have no timestamps.
+3. Personas are never linked to members or to votes. The only exception is a mentor merging a persona into a member at the ninja's request, which is one way and keeps no record of the pairing.
+4. Fewer than 5 votes: total only.
+5. The registry is never public. Public access to member records is very restricted. The only public figures are the live check-in count (no names) and the public achievements list (no member data).
+6. Free text is plain text, length-limited, mentor-approved. Links must be https and point to the project itself. Poll answers are never free text.
+7. No tracking, analytics or third-party CAPTCHAs.
+8. Secrets and tokens are stored hashed.
 
-There's one WordPress site. Test data is kept separate inside it:
+## 10. Administration, audit and backups
 
-- Sessions, questionnaires, proposals and projects have a **`test` flag**; everything else hangs off them.
-- Requests with the **test secret** see and change only test data. Requests with the live secret see only live data. This is enforced in one place in the plugin.
-- **Test sessions by hand:** any session can be ticked **Test**, on any date, including non-club days and breaks.
-- **Create test session** (Tools): choose the date and start time (default: now, for 1 hour) and which samples to include: polls that are open, closing soon and closed, an always-open poll, a practice quiz and library loans. Test codes (members, mentors, screen) are generated with it, ready to print.
-- **Delete all test data** (Tools).
-- Test data never appears in reports or exports unless asked for.
+- **Audit log (decided):** readable on the club site by signed-in account holders who subscribe. Each entry has a **public summary** written from a fixed template (showing the **role**, not the person) and a **private detail** that only the Safeguarding Officer and Champion can see. A **digest** of privileged actions (counts and kinds only, nothing sensitive) goes to the Safeguarding Officer and Committee, and to any adult member who subscribes.
+- **Backups (decided):** separate backups per data zone. *Suggested grouping:* club content, personas, people (members, registry, badge tokens, encrypted), and administration.
+- **Notices and email (decided in outline).**
+  - **Decided.** Notices and reminders (vetting and training expiry, unread messages, items awaiting approval, deleting-soon items) **show in the admin console first.** We don't want too many emails.
+  - **Decided.** **Fine-grained control over emails**: each person chooses which kinds of notice they get by email, and how often.
+  - **Decided.** **A digest is used wherever possible, weekly.**
+  - *Suggested.* Emails are **notice only**: no names or personal data, just a link to the console. Email is off unless a person opts in.
+  - **Open.** Whether **urgent items skip the weekly digest** and email straight away to those who opted in (for example an expired vetting, or a new safeguarding message). Suggested: yes.
+- **Admin menu (decided additions, grouping open).** Screens: **Tonight** (see section 6; replaces the Dashboard while a session is on), **Dojo Year** (years, halves, breaks, Generate year, Copy last year), **Sessions** (list or calendar, topic, cancel and move, codes), **Rota** (who is on, unavailable, ratio warning, cover requests), **Polls**, **Quizzes**, **Proposals**, **Showcase**, **Library**, **Pathways** (schemes, paths), **Achievements** (the public list, giving awards), **Personas** (list, deleting soon, mark to keep, merge into a member), **Members** (including belt, pathway and achievement progress), **Badges** (print one or many QR cards on a normal printer, revoke, reprint), **Registry**, **Messages** (the four allowed roles only), **Notices** (the console notices, plus each person's email settings; and notices to parents and mentors), **Blog**, **Policies**, **Approvals**, **Rights and deletions** (data requests, deleting-soon items, retention actions), **Reports** (attendance, numbers by tier, annual figures for finance and grants), **Finance**, **Settings** (venue, contact details, capacity, ratio, subjects list, test mode), **Tools**, **Audit log**. Each screen shows only if the role allows. **Open:** how these are grouped into menus.
 
-## API
+## 11. Changes to the club site
 
-All under the REST prefix, e.g. `https://cms.example.org/json/dojo/v1/`. Every route needs `X-Dojo-Secret`, except published results. The full list will be in the README. Groups:
+It reads sessions, polls, policies, proposals, the blog, finance, pathways, the public achievements list and the live check-in count from the API instead of `.md` files. The repo copies of the safeguarding pages, charter, polls and sessions are retired. The review, freshness and approval logic for policies moves into the plugin. The front end renders Markdown from the API at run time, and sanitises it. The "Get in touch" form posts to the plugin (through the club site, with nothing logged there). The registration form (several children per guardian, volunteer or mentor interest) does the same.
 
-- `auth/` sign in (code or account), sign out, sign out everywhere, sign everyone out, me
-- `accounts/` request, approve, reset password (mentor)
-- `sessions/` today, upcoming
-- `questionnaires/` list, get, create (pending), approve, close early
-- `votes/` vote
-- `results/` get, trends
-- `live/` totals for the projector and mentors
-- `quiz/` control, answer, me, live
-- `personas/` set
-- `projects/` submit, list, approve, delete, showcase order
-- `library/` items, borrow, approve, return, review
-- `approvals/` pending items for mentors
+## 12. Transition
 
-Errors use WordPress's `WP_Error` with an HTTP status and a message written for ninjas.
+1. Plugin 1.0 is installed beside 0.4. Results are imported (Tools, Import from 0.4). Codes, sign-ins, personas and quiz data aren't imported.
+2. The headless theme is switched to an empty placeholder, and the plugin sets the prefix.
+3. 0.4's tables are dropped only after the import is confirmed.
 
-## WP admin
+## 13. Suggested phases (not agreed)
 
-Menu: **Dojo Club**.
+1. Core: dojo year and sessions, access, polls, personas, hardening, test data. Replaces 0.4.
+2. Quizzes, showcase, library, achievements list and pathways content, and Messages (it replaces the theme's contact form).
+3. Registry, members, badge cards, check-in, session sheet, rota, belts and achievements progress, persona merge. Only after the retention policy and legal review.
+4. Blog, policies, proposals, finance.
 
-- **Dashboard:** next session, pending approvals, items on loan, health warnings, last clean-up.
-- **Sessions:** generate a term, cancel or change, test flag. **Codes:** generate, print, delete.
-- **Polls & quizzes:** questionnaires, polls, quizzes, RFC rounds; close early; results.
-- **Proposals.**
-- **Session projects:** approve, delete, order.
-- **Library:** items and copies, loans, reviews.
-- **Accounts:** requests, approve, band and consent, reset password, delete.
-- **Approvals:** one queue for everything pending.
-- **Results & reports:** aggregates only, CSV export.
-- **Settings:** club name, weekly session rule and breaks, age bands, minimum group size, code counts, retention times, secrets.
-- **Data & privacy:** what's kept and for how long, run clean-up now, privacy summary for parents.
-- **Tools:** backup and restore (JSON), import from 0.4, create and delete test data, health check.
-- **Audit log:** which WordPress user approved, deleted or changed what.
+## 14. Open items
 
-Each screen is limited by dojo role capabilities.
-
-## Backup and export
-
-- **Backup:** everything the plugin stores, as one JSON file. Account data is left out unless a Champion chooses to include it. Secrets are never included.
-- **Restore:** from a backup, onto an empty install.
-- **Export:** CSV of aggregate results and reports.
-
-## Testing
-
-Set up in full once 1.0 is finalised:
-
-- **Plugin:** PHPUnit (via Composer, dev only, not in the release zip) for the pure logic: validation, tallying, roll-ups, scoring, codes, personas. WordPress integration tests need a database and are out of scope for now.
-- **Front end:** Vitest for logic; Playwright (Firefox) for end-to-end flows against a test session.
-- **Manual:** the test secret and "Create test session" on the live WordPress.
-
-## Migration from 0.4
-
-- A **Tools → Import from 0.4** screen copies existing results (including 24 Nov 2026) into the new tables, linked to imported sessions and questionnaires.
-- Codes, sign-ins, personas and quiz data are not imported: they're short-lived.
-- 0.4's tables are dropped only after the import is confirmed.
-- 0.4 and 1.0 use different slugs (`carrickdojo-polls` / `dojo-club`), so 1.0 is installed alongside, imported, then 0.4 is removed.
-
-## Hosting notes
-
-- Runs on any host with current WordPress and PHP 8.3+. CarrickDojo uses Wasmer, with the REST prefix `/json`.
-- If the CMS is ever behind a proxy (e.g. Cloudflare), bypass the cache for the API and read visitor IPs from the proxy's header for rate limits.
-
-## Backlog
-
-- Word filter for free text.
-- RFC comments.
-- IP restriction for session sign-in.
-- Optional passkeys for accounts.
+- Registry: the **consent wording** (confirm with the other mentors and the Safeguarding Officer), your OK on the mentor and volunteer field list, and the retention policy (needed before any registry code), including the safety note, emergency events and collection checks.
+- Registration: how a sibling's shared guardian details are changed.
+- Ninja mentor role: exactly what they can do, and any minimum (belt or age). Whether it can be earned through a belt or achievement.
+- Email: whether urgent items skip the weekly digest.
+- Pathways, belts and achievements: the open questions listed in section 6.
+- Persona merge: confirm the suggested safeguards (one way, no link kept, audit by role only).
+- Persona recovery code and the full persona design.
+- 2FA: the passkey library, and recovery codes. Reset safeguards (never for yourself, second person confirms) to be added later. TOTP may be revisited.
+- Messages: OK on the draft list of 5 subjects.
+- Who approves the charter, technology use and privacy policies.
+- Breach log and committee records: in or out.
+- Settings for each answer format (limits, picture rules, allocation totals).
+- The ninja account (13+) and its link, if any, to the registry. Members are computed from it one way.
+- Admin menu grouping.
+- Rota: refine later (sign-up versus assigned, details). Badge card: extend in a future update, and confirm who can revoke and reprint.
+- `AGENTS.md`: the `[decide]` items, the cut-off ending, and which branch becomes the main line.
+- AI assistance values, and the freshness values for blog posts.
+- Wasmer: data location, encryption at rest, and whether a data processing agreement is in place. The same checks apply to the email provider and Vercel.
