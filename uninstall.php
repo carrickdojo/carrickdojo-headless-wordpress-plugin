@@ -17,7 +17,7 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
 global $wpdb;
 
 // The saved options.
-foreach (['dojo_club_settings', 'dojo_club_secrets', 'dojo_club_schema_version', 'dojo_club_flush_rewrites'] as $option) {
+foreach (['dojo_club_settings', 'dojo_club_secrets', 'dojo_club_schema_version', 'dojo_club_flush_rewrites', 'dojo_club_cleanup_last'] as $option) {
 	delete_option($option);
 }
 
@@ -34,7 +34,10 @@ if ($administrator !== null) {
 	}
 }
 
-// The tables: audit log, dojo years and sessions.
-foreach (['dojo_audit', 'dojo_years', 'dojo_sessions'] as $table) {
+// The daily cleanup job.
+wp_clear_scheduled_hook('dojo_club_cleanup');
+
+// The tables: audit log, dojo years, sessions, codes, tokens and failed sign-in counts.
+foreach (['dojo_audit', 'dojo_years', 'dojo_sessions', 'dojo_codes', 'dojo_tokens', 'dojo_attempts'] as $table) {
 	$wpdb->query('DROP TABLE IF EXISTS ' . $wpdb->prefix . $table);
 }

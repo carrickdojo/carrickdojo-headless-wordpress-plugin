@@ -85,8 +85,9 @@ function handle_session_add(): void {
 		wp_die('You are not allowed to do this.', 403);
 	}
 	check_admin_referer('dojo_club_session_add');
-	// The screen's scope is only used to come back; the session's own scope is the Real / Test choice.
-	admin_scope();
+	// The screen the person is on, to come back to if the add is refused. The
+	// session's own scope is the Real / Test choice, which can differ.
+	$screen_scope = admin_scope();
 	$session_scope = posted('session_scope') === 'test' ? 'test' : 'live';
 	scope_set($session_scope);
 
@@ -102,8 +103,11 @@ function handle_session_add(): void {
 		admin_back('dojo-club-sessions', $session_scope, 'session_added', ['year' => $result['year_id']]);
 	}
 
+	// Refused: stay on the same screen, with the form open and what was typed kept.
+	// A missing year gets a message that says which data (Live or Test) lacks one.
+	$errors = array_map(static fn(string $code): string => $code === 'oneoff_no_year' ? 'oneoff_no_year_' . $session_scope : $code, $result['errors']);
 	form_keep('oneoff', $raw + ['session_scope' => $session_scope]);
-	admin_back('dojo-club-sessions', $session_scope, implode(',', $result['errors']), ['kept' => 1, 'year' => (int) posted('year_id')]);
+	admin_back('dojo-club-sessions', $screen_scope, implode(',', $errors), ['kept' => 1, 'year' => (int) posted('year_id')]);
 }
 add_action('admin_post_dojo_club_session_add', __NAMESPACE__ . '\\handle_session_add');
 

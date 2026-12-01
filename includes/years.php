@@ -67,19 +67,19 @@ function year_decode(array $row): array {
 	return $row;
 }
 
-// All years of the current scope, newest first.
-function years_list(): array {
+// All years of the current scope (or of $scope, to read the other one), newest first.
+function years_list(?string $scope = null): array {
 	global $wpdb;
 	$table = years_table();
-	$rows = $wpdb->get_results("SELECT * FROM {$table} WHERE " . scope_where() . ' ORDER BY starts_on DESC', ARRAY_A);
+	$rows = $wpdb->get_results("SELECT * FROM {$table} WHERE " . scope_where($scope) . ' ORDER BY starts_on DESC', ARRAY_A);
 	return array_map(__NAMESPACE__ . '\\year_decode', is_array($rows) ? $rows : []);
 }
 
-// One year by its id (in the current scope), or null.
-function year_get(int $id): ?array {
+// One year by its id (in the current scope, or in $scope), or null.
+function year_get(int $id, ?string $scope = null): ?array {
 	global $wpdb;
 	$table = years_table();
-	$row = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id = %d AND ", $id) . scope_where(), ARRAY_A);
+	$row = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id = %d AND ", $id) . scope_where($scope), ARRAY_A);
 	return is_array($row) ? year_decode($row) : null;
 }
 
@@ -233,14 +233,17 @@ function year_save(?int $id, array $raw): array {
 // ---------------------------------------------------------------------------
 
 // The New Year button: creates the year, then its sessions.
-// $copy_from is the id of an earlier year to take the session dates from, or 0
-// to generate them from the club weekday.
+// $copy_ref says where the session dates come from: "0" for the club weekday, or
+// an earlier year to copy from, written "ID" (a year in this scope) or "live:ID"
+// (a Live year, allowed only when creating a Test year). See year_ref_parse().
 // Returns ['ok' => true, 'id' => n, 'created' => n, 'skipped' => n], or errors.
 // "skipped" counts dates left out because they fall in a break or outside the year.
-function year_create(array $raw, int $copy_from = 0): array {
+function year_create(array $raw, string $copy_ref = '0'): array {
 	$source = null;
-	if ($copy_from > 0) {
-		$source = year_get($copy_from);
+	$source_scope = scope_require();
+	if ($copy_ref !== '' && $copy_ref !== '0') {
+		[$source_id, $source_scope] = year_ref_parse($copy_ref);
+		$source = $source_id > 0 ? year_get($source_id, $source_scope) : null;
 		if ($source === null) {
 			return ['ok' => false, 'errors' => ['not_found']];
 		}
@@ -255,11 +258,11 @@ function year_create(array $raw, int $copy_from = 0): array {
 		return ['ok' => false, 'errors' => ['db']];
 	}
 
-	$counts = $source === null ? year_generate($year) : year_copy_sessions($year, $source);
+	$counts = $source === null ? year_generate($year) : year_copy_sessions($year, $source, $source_scope);
 	audit_log(
 		'sessions_created',
 		'Sessions were created for a new dojo year.',
-		'scope ' . scope_require() . ', year ' . $year['name'] . ', ' . ($source === null ? 'from the club weekday' : 'copied from ' . $source['name']) . ', created ' . $counts['created'] . ', skipped ' . $counts['skipped']
+		'scope ' . scope_require() . ', year ' . $year['name'] . ', ' . ($source === null ? 'from the club weekday' : 'copied from ' . $source_scope . ' year ' . $source['name']) . ', created ' . $counts['created'] . ', skipped ' . $counts['skipped']
 	);
 	return ['ok' => true, 'id' => (int) $year['id'], 'created' => $counts['created'], 'skipped' => $counts['skipped']];
 }
@@ -315,12 +318,13 @@ function year_generate(array $year): array {
 // Creates the new year's sessions from an earlier year: every regular session of
 // that year (not one-offs, and not cancelled ones) moved forward 52 weeks, so the
 // weekday stays the same. A date that falls in one of the NEW year's breaks, or
-// outside the new year, is left out and counted as skipped.
-function year_copy_sessions(array $year, array $source): array {
+// outside the new year, is left out and counted as skipped. $source_scope is
+// the scope the earlier year lives in (only its dates are read).
+function year_copy_sessions(array $year, array $source, string $source_scope): array {
 	global $wpdb;
 	$table = sessions_table();
 	$rows = $wpdb->get_results(
-		$wpdb->prepare("SELECT session_on FROM {$table} WHERE year_id = %d AND is_oneoff = 0 AND status <> 'cancelled' AND ", (int) $source['id']) . scope_where() . ' ORDER BY session_on ASC',
+		$wpdb->prepare("SELECT session_on FROM {$table} WHERE year_id = %d AND is_oneoff = 0 AND status <> 'cancelled' AND ", (int) $source['id']) . scope_where($source_scope) . ' ORDER BY session_on ASC',
 		ARRAY_A
 	);
 
@@ -349,7 +353,7 @@ function date_in_breaks(string $date, array $breaks): bool {
 
 // The values for the New Year form when "start from an earlier year" is chosen:
 // that year's dates, halves and breaks moved forward 52 weeks. Never the name.
-function year_shifted_values(array $source): array {
+function year_shifted_values(array $source, string $ref): array {
 	$shift = static fn(array $range): array => [
 		'name' => $range['name'],
 		'starts_on' => date_shift($range['starts_on']),
@@ -361,8 +365,23 @@ function year_shifted_values(array $source): array {
 		'ends_on' => date_shift($source['ends_on']),
 		'halves' => array_map($shift, $source['halves']),
 		'breaks' => array_map($shift, $source['breaks']),
-		'copy_from' => (int) $source['id'],
+		'copy_from' => $ref,
 	];
+}
+
+// Reads a "take the dates from" choice: "ID" is a year in the current scope,
+// "live:ID" a Live year (allowed only while working in Test data, because dates
+// are only ever copied from Live into Test, never the other way).
+// Returns [id, scope]; an id of 0 means the choice was not valid.
+function year_ref_parse(string $ref): array {
+	$scope = scope_require();
+	if (preg_match('/^(\d+)$/', $ref, $m) === 1) {
+		return [(int) $m[1], $scope];
+	}
+	if ($scope === 'test' && preg_match('/^live:(\d+)$/', $ref, $m) === 1) {
+		return [(int) $m[1], 'live'];
+	}
+	return [0, $scope];
 }
 
 // Today's date (YYYY-MM-DD) in the club's timezone.
@@ -444,6 +463,17 @@ function sessions_for_year(int $year_id): array {
 	return is_array($rows) ? $rows : [];
 }
 
+// The next sessions that are still on (planned or changed) from today, oldest first.
+function sessions_upcoming(int $limit): array {
+	global $wpdb;
+	$table = sessions_table();
+	$rows = $wpdb->get_results(
+		$wpdb->prepare("SELECT * FROM {$table} WHERE status IN ('planned','changed') AND session_on >= %s AND ", club_today()) . scope_where() . $wpdb->prepare(' ORDER BY session_on ASC LIMIT %d', $limit),
+		ARRAY_A
+	);
+	return is_array($rows) ? $rows : [];
+}
+
 // One session by id (in the current scope), or null.
 function session_get(int $id): ?array {
 	global $wpdb;
@@ -476,7 +506,7 @@ function session_cancel(int $id, bool $log = true): array {
 		return ['ok' => false, 'errors' => ['not_found']];
 	}
 	if (!in_array($session['status'], ['planned', 'changed'], true)) {
-		return ['ok' => false, 'errors' => ['session_state']];
+		return ['ok' => false, 'errors' => ['cancel_state']];
 	}
 	if (!session_update_row($id, ['status' => 'cancelled'])) {
 		return ['ok' => false, 'errors' => ['db']];
@@ -494,7 +524,7 @@ function session_reinstate(int $id, bool $log = true): array {
 		return ['ok' => false, 'errors' => ['not_found']];
 	}
 	if ($session['status'] !== 'cancelled') {
-		return ['ok' => false, 'errors' => ['session_state']];
+		return ['ok' => false, 'errors' => ['reinstate_state']];
 	}
 	if (!session_update_row($id, ['status' => 'planned'])) {
 		return ['ok' => false, 'errors' => ['db']];
@@ -529,7 +559,7 @@ function session_move(int $id, string $new_date): array {
 		return ['ok' => false, 'errors' => ['not_found']];
 	}
 	if ($session['status'] === 'cancelled') {
-		return ['ok' => false, 'errors' => ['session_state']];
+		return ['ok' => false, 'errors' => ['move_state']];
 	}
 	$new_date = trim($new_date);
 	if (!date_valid($new_date)) {

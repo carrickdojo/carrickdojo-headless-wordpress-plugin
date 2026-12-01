@@ -52,6 +52,26 @@ function health_column_exists(string $table, string $column): bool {
 	return $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$table} LIKE %s", $wpdb->esc_like($column))) !== null;
 }
 
+// One row about the daily cleanup job. Expired codes and tokens are refused on
+// every read whether or not this job runs, so a stalled job is only "warn".
+function health_cleanup_row(): array {
+	$label = 'Cleanup job';
+	$next = wp_next_scheduled(CLEANUP_HOOK);
+	$last = get_option(CLEANUP_OPTION);
+	$last_text = is_array($last) && isset($last['at'])
+		? 'Last run ' . $last['at'] . ' UTC (removed ' . (int) ($last['codes'] ?? 0) . ' codes, ' . (int) ($last['tokens'] ?? 0) . ' tokens).'
+		: 'Has not run yet.';
+
+	if ($next === false) {
+		return health_row($label, 'warn', 'Not scheduled yet. It is scheduled on the next page load. ' . $last_text);
+	}
+	// More than two days past its time means nothing is triggering WordPress's scheduler.
+	if ($next < time() - 2 * DAY_IN_SECONDS) {
+		return health_row($label, 'warn', 'Overdue: nothing is triggering the scheduler. Codes and tokens are still refused after they expire, but old rows are not tidied. Ask the host to call wp-cron.php on a schedule, or use Run cleanup now. ' . $last_text);
+	}
+	return health_row($label, 'ok', 'Scheduled daily. ' . $last_text);
+}
+
 // Runs every check and returns the list of rows.
 function health_checks(): array {
 	global $wpdb;
@@ -74,6 +94,9 @@ function health_checks(): array {
 		audit_table() => [],
 		years_table() => ['scope_name' => true],
 		sessions_table() => ['scope_session_on' => true, 'year_id' => false],
+		codes_table() => ['scope_hash' => true, 'session_id' => false, 'valid_until' => false],
+		tokens_table() => ['token_hash' => true, 'valid_until' => false],
+		attempts_table() => ['scope_bucket' => true],
 	];
 	// Columns that must exist, and old columns that must be gone (dbDelta adds
 	// columns but never removes them, so schema 4 drops the old one itself).
@@ -138,6 +161,9 @@ function health_checks(): array {
 			? health_row('Secret: ' . $scope, 'warn', 'Not set yet.')
 			: health_row('Secret: ' . $scope, 'ok', 'Set on ' . $set_on . '.');
 	}
+
+	// The cleanup job: scheduled, and has it run lately?
+	$rows[] = health_cleanup_row();
 
 	// Caching and scheduled jobs: facts that decide how we build later phases.
 	$rows[] = wp_using_ext_object_cache()

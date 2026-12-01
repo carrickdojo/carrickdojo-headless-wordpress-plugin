@@ -16,6 +16,7 @@ Dojo Club is a WordPress plugin for CoderDojo clubs: sessions, anonymous polls, 
 - Follow how things are already done here before proposing a new approach.
 - Optional extras are suggestions, never required steps.
 - Instructions assume Linux and Firefox. Prefer open source.
+- **Messages say what happened and what to do next.** Every notice, error and refusal shown to a person says what happened and what to do about it, in plain words, and names Live or Test data where it matters. "That cannot be done" is never enough. Messages hold no personal data.
 - **Comment for beginners.** Every file starts with a short comment saying what it is for and where it fits. Every function and non-obvious block has a comment saying what it does and why, in plain words, with jargon explained. Explain regular expressions with an example of what matches. Update the comment when you change the code.
 - **Never commit secrets** (the live and test secrets, passwords, keys). Secrets are stored only as hashes in WordPress options.
 - **Agents may read this repo but must not commit.** The webmaster makes all commits. [decide]

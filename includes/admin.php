@@ -4,7 +4,7 @@
 // admin-sessions.php.
 //
 //   Settings   the club's basic settings, and the live and test secrets
-//   Sessions, New Year, End Year   (see those files)
+//   Sessions, Codes, New Year, End Year   (see those files)
 //   Audit log  the record of important actions
 //
 // Each page only shows to people who hold the matching permission (see
@@ -24,6 +24,7 @@ function admin_menu(): void {
 	add_menu_page('Dojo Club', 'Dojo Club', CAP_SETTINGS, 'dojo-club', __NAMESPACE__ . '\\page_settings', 'dashicons-groups', 58);
 	add_submenu_page('dojo-club', 'Dojo Club settings', 'Settings', CAP_SETTINGS, 'dojo-club', __NAMESPACE__ . '\\page_settings');
 	add_submenu_page('dojo-club', 'Dojo Club sessions', 'Sessions', CAP_SESSIONS, 'dojo-club-sessions', __NAMESPACE__ . '\\page_sessions');
+	add_submenu_page('dojo-club', 'Dojo Club codes', 'Codes', CAP_SESSIONS, 'dojo-club-codes', __NAMESPACE__ . '\\page_codes');
 	add_submenu_page('dojo-club', 'New dojo year', 'New Year', CAP_YEARS, 'dojo-club-new-year', __NAMESPACE__ . '\\page_new_year');
 	add_submenu_page('dojo-club', 'End dojo year', 'End Year', CAP_YEARS, 'dojo-club-end-year', __NAMESPACE__ . '\\page_end_year');
 	add_submenu_page('dojo-club', 'Dojo Club audit log', 'Audit log', CAP_AUDIT, 'dojo-club-audit', __NAMESPACE__ . '\\page_audit');
@@ -101,6 +102,10 @@ function page_settings(): void {
 
 		<?php if (isset($_GET['saved'])) : ?>
 			<div class="notice notice-success is-dismissible"><p>Settings saved.</p></div>
+		<?php endif; ?>
+
+		<?php if (isset($_GET['cleaned'])) : ?>
+			<div class="notice notice-success is-dismissible"><p>Cleanup done: <?php echo esc_html((string) absint(wp_unslash((string) $_GET['cleaned']))); ?> expired row(s) removed.</p></div>
 		<?php endif; ?>
 
 		<?php if ($new_secret !== null) : ?>
@@ -201,6 +206,14 @@ function page_settings(): void {
 		<h2>Health</h2>
 		<p>Facts about the plugin and the server. Nothing here is secret. <strong>FAIL</strong> means something is broken. <strong>WARN</strong> means it works but needs attention.</p>
 		<?php render_health(); ?>
+
+		<?php /* The cleanup job normally runs by itself once a day. This button runs it now. */ ?>
+		<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin-top: 12px;">
+			<input type="hidden" name="action" value="dojo_club_cleanup_now">
+			<?php wp_nonce_field('dojo_club_cleanup_now'); ?>
+			<button type="submit" class="button">Run cleanup now</button>
+			<span class="description">Removes expired session codes and sign-in tokens.</span>
+		</form>
 	</div>
 	<?php
 }

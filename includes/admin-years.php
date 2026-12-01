@@ -64,7 +64,9 @@ function render_scope_switch(string $page, string $scope, array $args = []): voi
 	echo '<span class="description">(Test data is never seen by the live secret.)</span></p>';
 }
 
-// The sentences for the notice and error codes. Sentences only, no personal data.
+// The sentences for the notice and error codes. Rule (see AGENTS.md): every
+// message says what happened and what to do next, and names Live or Test data
+// where it matters. Sentences only, no personal data.
 // %1$d and %2$d are filled with the two numbers in the address (a and b).
 function admin_messages(): array {
 	return [
@@ -76,29 +78,36 @@ function admin_messages(): array {
 		'cancelled' => 'Session cancelled.',
 		'reinstated' => 'Session reinstated.',
 		'moved' => 'Session moved.',
-		'bulk_cancelled' => '%1$d session(s) cancelled; %2$d skipped (they could not be cancelled).',
-		'bulk_reinstated' => '%1$d session(s) reinstated; %2$d skipped (they were not cancelled).',
-		'bulk_none' => 'Tick at least one session first.',
-		'year_name' => 'The year name must be 1 to 20 letters, digits, spaces or hyphens, for example 2026-27.',
-		'year_dates' => 'Give a valid start and end date for the year.',
-		'year_order' => 'The year cannot end before it starts.',
-		'year_long' => 'A year can be at most ' . MAX_YEAR_DAYS . ' days long.',
-		'year_half' => 'Each half needs a name and a valid start and end date (end not before start).',
-		'year_break' => 'Each break needs a valid start and end date (end not before start).',
-		'year_exists' => 'A year with that name already exists.',
+		'codes_deleted' => '%1$d code(s) deleted. They no longer work.',
+		'bulk_cancelled' => '%1$d session(s) cancelled; %2$d skipped because they were already cancelled.',
+		'bulk_reinstated' => '%1$d session(s) reinstated; %2$d skipped because they were not cancelled.',
+		'bulk_none' => 'Nothing was done. Tick at least one session first.',
+		'year_name' => 'The year name must be 1 to 20 letters, digits, spaces or hyphens, for example 2026-27. Nothing was saved.',
+		'year_dates' => 'Give a valid start date and end date for the year. Nothing was saved.',
+		'year_order' => 'The year cannot end before it starts. Check the two dates. Nothing was saved.',
+		'year_long' => 'A year can be at most ' . MAX_YEAR_DAYS . ' days long. Check the dates for a typo. Nothing was saved.',
+		'year_half' => 'Each half needs a name and a valid start and end date, with the end not before the start. Nothing was saved.',
+		'year_break' => 'Each break needs a valid start and end date, with the end not before the start. Nothing was saved.',
+		'year_exists' => 'A year with that name already exists in this data. Choose a different name. Nothing was saved.',
 		'year_ended' => 'That year has already been ended.',
-		'year_open' => 'That year still has future sessions that are not cancelled. Cancel them first, then end the year.',
-		'year_sessions_outside' => 'Some of this year\'s sessions would fall outside the new dates. Keep the dates wide enough for them.',
-		'delete_name' => 'The name you typed does not match the year. Nothing was deleted.',
-		'oneoff_no_year' => 'That date is not inside an active dojo year in this data. Create the year first (New Year).',
-		'session_state' => 'That cannot be done to a session in its current state.',
+		'year_open' => 'That year still has future sessions that are not cancelled. Cancel them first (Sessions, tick them, Cancel ticked), then end the year.',
+		'year_sessions_outside' => 'Some of this year\'s sessions would fall outside the new dates. Keep the dates wide enough to contain every session. Nothing was saved.',
+		'delete_name' => 'The name you typed does not match the year, so nothing was deleted. Type the year\'s name exactly.',
+		'oneoff_no_year' => 'There is no active dojo year covering that date, so the session was not added. Create the year first (New Year).',
+		'oneoff_no_year_live' => 'There is no active Live dojo year covering that date, so the session was not added. Create the year first: New Year, with Live data showing.',
+		'oneoff_no_year_test' => 'There is no active Test dojo year covering that date, so the session was not added. Create one first: New Year, with Test data showing. You can take its dates from a Live year.',
+		'cancel_state' => 'Only a planned or changed session can be cancelled. That session is already cancelled.',
+		'reinstate_state' => 'Only a cancelled session can be reinstated. That session is not cancelled.',
+		'move_state' => 'A cancelled session cannot be moved. Reinstate it first, then move it.',
 		'session_date' => 'Give a valid date.',
-		'session_outside' => 'The new date must be inside the dojo year.',
-		'session_same' => 'That is already the session date.',
-		'session_taken' => 'Another session already uses that date.',
-		'session_time' => 'Times must look like 18:30, or be left empty.',
-		'not_found' => 'That item was not found.',
-		'db' => 'The database refused the change. Nothing was saved.',
+		'session_outside' => 'The new date must be inside the dojo year. Pick a date between its start and end.',
+		'session_same' => 'That is already the session\'s date. Pick a different date.',
+		'session_taken' => 'Another session already uses that date in this data. Pick a different date.',
+		'session_time' => 'Times must look like 18:30, or be left empty. Nothing was saved.',
+		'codes_session' => 'Codes can only be made for a session that is still on (planned or changed) and is today or later.',
+		'codes_none' => 'No codes were made. Enter how many to make: at least one member, mentor or screen code.',
+		'not_found' => 'That item was not found. It may already have been deleted.',
+		'db' => 'The database refused the change, so nothing was saved. Try again, and tell the webmaster if it keeps happening.',
 	];
 }
 
@@ -108,7 +117,7 @@ function render_notice(): void {
 		return;
 	}
 	$messages = admin_messages();
-	$good = ['saved', 'year_created', 'ended', 'year_deleted', 'session_added', 'cancelled', 'reinstated', 'moved', 'bulk_cancelled', 'bulk_reinstated'];
+	$good = ['saved', 'year_created', 'ended', 'year_deleted', 'session_added', 'cancelled', 'reinstated', 'moved', 'codes_deleted', 'bulk_cancelled', 'bulk_reinstated'];
 	$codes = array_filter(explode(',', sanitize_text_field(wp_unslash((string) $_GET['notice']))));
 	$a = isset($_GET['a']) ? absint(wp_unslash((string) $_GET['a'])) : 0;
 	$b = isset($_GET['b']) ? absint(wp_unslash((string) $_GET['b'])) : 0;
@@ -171,7 +180,7 @@ function posted_list(string $key): array {
 function handle_year_save(): void {
 	$scope = years_guard('dojo_club_year_save');
 	$id = (int) posted('year_id');
-	$copy_from = (int) posted('copy_from');
+	$copy_from = posted('copy_from');
 
 	$raw = [
 		'name' => posted('name'),
@@ -233,9 +242,17 @@ function page_new_year(): void {
 	} elseif ($editing !== null) {
 		$values = $editing;
 	} elseif (isset($_GET['from'])) {
-		$source = year_get(absint(wp_unslash((string) $_GET['from'])));
-		$values = $source === null ? [] : year_shifted_values($source);
+		// ?from=ID, or ?from=live:ID when working in Test data.
+		$ref = sanitize_text_field(wp_unslash((string) $_GET['from']));
+		[$source_id, $source_scope] = year_ref_parse($ref);
+		$source = $source_id > 0 ? year_get($source_id, $source_scope) : null;
+		$values = $source === null ? [] : year_shifted_values($source, $ref);
 	}
+
+	// Test data may also take its dates from a Live year (never the other way).
+	$live_years = $scope === 'test' ? years_list('live') : [];
+	// The year the "fill in the form from" link offers: the newest in this scope, else the newest Live one.
+	$offer = $years !== [] ? [(string) $years[0]['id'], $years[0]['name']] : ($live_years !== [] ? ['live:' . $live_years[0]['id'], 'Live ' . $live_years[0]['name']] : null);
 	?>
 	<div class="wrap">
 		<h1><?php echo $editing === null ? 'New Year' : 'Edit ' . esc_html($editing['name']); ?></h1>
@@ -244,24 +261,24 @@ function page_new_year(): void {
 
 		<?php if ($editing === null) : ?>
 			<p>Creates the dojo year <strong>and its sessions</strong>, ready to use. Sessions are on the club day (set on the Settings page: <?php echo esc_html(ucfirst((string) settings_value('weekday'))); ?>), except in breaks, or you can take the dates from an earlier year. One-off sessions are added later, on the Sessions screen.</p>
-			<?php if ($years !== [] && !isset($_GET['from']) && !isset($_GET['kept'])) : ?>
-				<p><a href="<?php echo esc_url(admin_url_for('dojo-club-new-year', $scope, ['from' => $years[0]['id']])); ?>">Fill in the form from <?php echo esc_html($years[0]['name']); ?> (dates moved forward 52 weeks)</a></p>
+			<?php if ($offer !== null && !isset($_GET['from']) && !isset($_GET['kept'])) : ?>
+				<p><a href="<?php echo esc_url(admin_url_for('dojo-club-new-year', $scope, ['from' => $offer[0]])); ?>">Fill in the form from <?php echo esc_html($offer[1]); ?> (dates moved forward 52 weeks)</a></p>
 			<?php endif; ?>
 		<?php else : ?>
 			<p>Changing a year does not change its sessions. The new dates must still contain all of them.</p>
 		<?php endif; ?>
 
-		<?php render_year_form($values, $editing, $years, $scope); ?>
+		<?php render_year_form($values, $editing, $years, $live_years, $scope); ?>
 	</div>
 	<?php
 }
 
 // The create / edit form. $values are the field values (see page_new_year).
 // $editing is the year being edited, or null for a new year.
-function render_year_form(array $values, ?array $editing, array $years, string $scope): void {
+function render_year_form(array $values, ?array $editing, array $years, array $live_years, string $scope): void {
 	$halves = is_array($values['halves'] ?? null) ? $values['halves'] : [];
 	$breaks = is_array($values['breaks'] ?? null) ? $values['breaks'] : [];
-	$copy_from = (int) ($values['copy_from'] ?? 0);
+	$copy_from = (string) ($values['copy_from'] ?? '0');
 	// Always show two half rows, and the existing breaks plus three blank rows.
 	// (Blank rows are ignored when saving.)
 	while (count($halves) < 2) {
@@ -315,14 +332,17 @@ function render_year_form(array $values, ?array $editing, array $years, string $
 					<p class="description">School holidays and closures. No sessions are created on these days. To remove a break, clear its dates and save.</p>
 				</td>
 			</tr>
-			<?php if ($editing === null && $years !== []) : ?>
+			<?php if ($editing === null && ($years !== [] || $live_years !== [])) : ?>
 				<tr>
 					<th scope="row"><label for="year-copy">Session dates</label></th>
 					<td>
 						<select id="year-copy" name="copy_from">
 							<option value="0">Every <?php echo esc_html((string) settings_value('weekday')); ?> except in breaks</option>
 							<?php foreach ($years as $option) : ?>
-								<option value="<?php echo esc_attr((string) $option['id']); ?>" <?php selected($copy_from, (int) $option['id']); ?>>Take the dates from <?php echo esc_html($option['name']); ?></option>
+								<option value="<?php echo esc_attr((string) $option['id']); ?>" <?php selected($copy_from, (string) $option['id']); ?>>Take the dates from <?php echo esc_html($option['name']); ?></option>
+							<?php endforeach; ?>
+							<?php foreach ($live_years as $option) : ?>
+								<option value="live:<?php echo esc_attr((string) $option['id']); ?>" <?php selected($copy_from, 'live:' . $option['id']); ?>>Take the dates from Live year <?php echo esc_html($option['name']); ?></option>
 							<?php endforeach; ?>
 						</select>
 						<p class="description">Taking the dates moves each of that year's sessions forward 52 weeks, so the weekday stays the same. One-off and cancelled sessions are not copied, and dates in this year's breaks are left out.</p>

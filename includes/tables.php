@@ -1,7 +1,8 @@
 <?php
 // The club's database tables (other than the audit log, which is in audit.php).
 //
-// So far: dojo years and sessions. Each table is created WITH its indexes (see
+// So far: dojo years, sessions, session codes, sign-in tokens and a counter of
+// failed sign-ins. Each table is created WITH its indexes (see
 // "Data and performance rules" in docs/design.md), and every row carries a
 // "scope" (live or test). The columns are explained in docs/data.md.
 //
@@ -25,6 +26,10 @@ if (!defined('ABSPATH')) {
 const YEAR_STATUSES = ['active', 'archived'];
 const SESSION_STATUSES = ['planned', 'cancelled', 'changed'];
 
+// The kinds of session code. Members use COLOUR-ANIMAL, mentors and screens
+// use four words (see codes.php).
+const CODE_KINDS = ['member', 'mentor', 'screen'];
+
 // Table names. WordPress adds its own prefix (usually "wp_").
 function years_table(): string {
 	global $wpdb;
@@ -34,6 +39,21 @@ function years_table(): string {
 function sessions_table(): string {
 	global $wpdb;
 	return $wpdb->prefix . 'dojo_sessions';
+}
+
+function codes_table(): string {
+	global $wpdb;
+	return $wpdb->prefix . 'dojo_codes';
+}
+
+function tokens_table(): string {
+	global $wpdb;
+	return $wpdb->prefix . 'dojo_tokens';
+}
+
+function attempts_table(): string {
+	global $wpdb;
+	return $wpdb->prefix . 'dojo_attempts';
 }
 
 // Creates the tables, or adds anything missing. Safe to run many times.
@@ -83,6 +103,65 @@ function tables_install(): void {
   PRIMARY KEY  (id),
   UNIQUE KEY scope_session_on (scope,session_on),
   KEY year_id (year_id)
+) {$charset};"
+	);
+
+	// A session code. We never keep the code itself, only a keyed hash of it
+	// (see code_hash() in codes.php). A code works from valid_from until
+	// valid_until, which are the start and end of the session's day in the club's
+	// timezone, written in UTC. Nothing here says who holds a code.
+	// UNIQUE KEY scope_hash: a code is looked up by its hash, and no two codes
+	// in a scope share one. KEY valid_until: the cleanup job's lookup.
+	$codes = codes_table();
+	dbDelta(
+		"CREATE TABLE {$codes} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  scope varchar(4) NOT NULL,
+  session_id bigint(20) unsigned NOT NULL,
+  kind varchar(10) NOT NULL,
+  code_hash char(64) NOT NULL,
+  valid_from datetime NOT NULL,
+  valid_until datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY scope_hash (scope,code_hash),
+  KEY session_id (session_id),
+  KEY valid_until (valid_until)
+) {$charset};"
+	);
+
+	// A sign-in token, given when a code is accepted. Only its SHA-256 hash is
+	// kept. valid_until is when the code stops working (the end of the session
+	// day); idle_until moves forward each time the token is used, and the token
+	// stops working if it is left unused past it.
+	// UNIQUE KEY token_hash: looked up by hash.
+	$tokens = tokens_table();
+	dbDelta(
+		"CREATE TABLE {$tokens} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  scope varchar(4) NOT NULL,
+  session_id bigint(20) unsigned NOT NULL,
+  kind varchar(10) NOT NULL,
+  token_hash char(64) NOT NULL,
+  valid_until datetime NOT NULL,
+  idle_until datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY token_hash (token_hash),
+  KEY valid_until (valid_until)
+) {$charset};"
+	);
+
+	// Failed sign-ins, counted per scope in 15-minute windows ("buckets"). No
+	// address and no code is kept: only a number. UNIQUE KEY scope_bucket lets
+	// the count go up in one atomic step.
+	$attempts = attempts_table();
+	dbDelta(
+		"CREATE TABLE {$attempts} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  scope varchar(4) NOT NULL,
+  bucket int(10) unsigned NOT NULL,
+  failures int(10) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY  (id),
+  UNIQUE KEY scope_bucket (scope,bucket)
 ) {$charset};"
 	);
 

@@ -2,7 +2,7 @@
 
 **Status: complete draft for approval.** Workflow: nothing is built without an explicit yes to a specific step, one small step at a time, changes as `git apply` patches, every command with its folder and a one-line description.
 
-**Build status (repo copy):** built and tested on the live server: settings, the live and test secrets, the `/json/dojo/v1/stadas` route, hardening, roles and permissions (without the guard rails), the audit log, the Health panel, the live/test scope, dojo years (New Year, End Year), their sessions, one-off sessions, bulk cancel and reinstate, and the session read routes (phase 2, first part). See `security.md` and `data.md`. Everything else below is still design.
+**Build status (repo copy):** built and tested on the live server: settings, the live and test secrets, the `/json/dojo/v1/stadas` route, hardening, roles and permissions (without the guard rails), the audit log, the Health panel, the live/test scope, dojo years (New Year, End Year), their sessions, one-off sessions, bulk cancel and reinstate, the session read routes, session codes (made and printed once, stored only as hashes), code sign-in with tokens (`rochtain/isteach`, `amach`, `mise`) and the daily cleanup job (phase 2). See `security.md` and `data.md`. Everything else below is still design.
 
 Tags used below: **Decided** (you said so), *Suggested* (my proposal, not yet agreed), **Open** (needs a decision).
 
@@ -365,7 +365,7 @@ It reads sessions, polls, policies, proposals, the blog, finance, pathways, the 
 - **Anything that expires carries a `valid_until` column** (UTC): session codes, sign-in tokens, badge tokens, one-night codes, recovery codes.
 - **Every read checks `valid_until`.** An expired row is refused straight away, even if it is still in the table. Privacy never depends on a cleanup job running on time.
 - **The cleanup job only tidies.** It deletes expired rows, and rows past their retention period (section 8), once a day. It must also be safe to run twice, and to skip a day.
-- **Real cron.** WP-cron only runs when someone visits, and this site is quiet. Where the host offers it, a real scheduled job calls `wp-cron.php` (and WP-cron's own trigger is switched off). **Open:** confirm the host's cron (its Jobs feature).
+- **Real cron.** WP-cron only runs when someone visits, and this site is quiet. Where the host offers it, a real scheduled job calls `wp-cron.php` (and WP-cron's own trigger is switched off). The cleanup job (`includes/cleanup.php`) is scheduled daily and the Health panel warns if it is overdue. **Open:** confirm the host's cron (its Jobs feature).
 - **Deadlines held as dates** (the 90-day message deletion, the 6-month persona deletion) are also checked on read, so the item disappears from lists on its date.
 
 ## 16. API route names (Irish)

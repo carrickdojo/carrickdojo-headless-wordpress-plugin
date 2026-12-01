@@ -31,6 +31,9 @@ There are two: **live** and **test**. The club site's server sends one in the `X
 | `GET /dojo/v1/seisiuin` | The sessions, oldest first, including cancelled ones (`status` says so) and one-offs (`oneoff: true`). Optional `?from=YYYY-MM-DD&to=YYYY-MM-DD`, for a calendar month. |
 | `GET /dojo/v1/seisiuin/anocht` | Tonight's session (by the club's timezone), or `null`. |
 | `GET /dojo/v1/seisiuin/YYYY-MM-DD` | One session by its date, or `404`. |
+| `POST /dojo/v1/rochtain/isteach` | Sign in with a session code (`{"code": "RED-FOX"}`). Returns a token (shown once), the kind (`member`, `mentor`, `screen`) and the session. A wrong, expired or cancelled-session code gets `401`. Too many failures get `429`. |
+| `POST /dojo/v1/rochtain/amach` | Sign out. Send the token in `X-Dojo-Token`. |
+| `GET /dojo/v1/rochtain/mise` | Who the token says you are: kind, session, seconds left. `401` if the token is gone, expired, idle too long, or its session was cancelled. |
 
 Test it (replace `SECRET`):
 
@@ -54,6 +57,13 @@ Expected: JSON with `"scope":"live"` or `"scope":"test"`. Without the header: `4
 Security headers are added to every page and REST answer: `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and a `Permissions-Policy` that switches off camera, microphone and location.
 
 The headless theme must not be active: it would clash with these rules, and the plugin replaces its job.
+
+## Session codes and tokens
+
+- Session codes are kept only as a keyed hash (HMAC with the site's salt), so reading the database does not reveal them. They work on one session day only. See `data.md`.
+- Sign-in tokens are random (256 bits) and kept only as a SHA-256 hash. They end with the session day, after an hour unused, or when the session is cancelled.
+- **Guessing is limited**: 20 failed sign-ins in about 15 to 30 minutes lock sign-in for that scope (no IP address needed). Expiry is checked on every read, so privacy never depends on the cleanup job.
+- Nothing records who signed in or when a code was used. The audit log records codes being made or deleted (counts only).
 
 ## Roles and permissions
 
@@ -85,4 +95,4 @@ A table (`{wp_prefix}dojo_audit`) records important actions: plugin activated, s
 
 ## Uninstall
 
-Deleting the plugin removes its options, secrets, roles and the audit table. Deactivating keeps them.
+Deleting the plugin removes its options, secrets, roles, tables (audit log, years, sessions, codes, tokens and failed sign-in counts) and the cleanup job. Deactivating keeps the data and only stops the cleanup job.
