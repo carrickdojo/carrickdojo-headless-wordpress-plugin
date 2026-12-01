@@ -22,7 +22,7 @@ Dojo Club is a WordPress plugin for CoderDojo clubs: sessions, anonymous polls, 
 
 ## Stack
 
-WordPress 6.8+ and PHP 8.3+ (see the plugin header). Only WordPress core is needed: no other plugins. Namespace `DojoClub`, every PHP file starts with `declare(strict_types=1)`. Authored content (sessions, questionnaires, proposals, library items) uses post types. Live data uses custom tables prefixed `{wp_prefix}dojo_`. The REST API is `/json/dojo/v1/`, and every route needs the `X-Dojo-Secret` header: there are no public routes. See `docs/security.md`.
+WordPress 6.8+ and PHP 8.3+ (see the plugin header). Only WordPress core is needed: no other plugins. Namespace `DojoClub`, every PHP file starts with `declare(strict_types=1)`. Authored content (sessions, questionnaires, proposals, library items) uses post types. Live data uses custom tables prefixed `{wp_prefix}dojo_`. The REST API is `/json/dojo/v1/`, and every route needs the `X-Dojo-Secret` header: there are no public routes. See `docs/security.md`. Route names are in Irish, ASCII with fadas stripped: see section 16 of `docs/design.md`.
 
 ## Rules that must not be broken
 

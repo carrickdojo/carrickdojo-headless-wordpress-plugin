@@ -27,12 +27,12 @@ There are two: **live** and **test**. The club site's server sends one in the `X
 
 | Route | What it does |
 | --- | --- |
-| `GET /dojo/v1/status` | Returns the plugin version, the club name and the scope of the secret used. For testing the connection. No personal data. |
+| `GET /dojo/v1/stadas` | Returns the plugin version, the club name and the scope of the secret used. For testing the connection. No personal data. |
 
 Test it (replace `SECRET`):
 
 ```
-curl -s -H "X-Dojo-Secret: SECRET" https://cms.carrickdojo.com/json/dojo/v1/status
+curl -s -H "X-Dojo-Secret: SECRET" https://cms.carrickdojo.com/json/dojo/v1/stadas
 ```
 
 Expected: JSON with `"scope":"live"` or `"scope":"test"`. Without the header: `401`.

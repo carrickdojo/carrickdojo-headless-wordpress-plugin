@@ -2,7 +2,7 @@
 
 **Status: complete draft for approval.** Workflow: nothing is built without an explicit yes to a specific step, one small step at a time, changes as `git apply` patches, every command with its folder and a one-line description.
 
-**Build status (repo copy):** built and tested on the live server: settings, the live and test secrets, the `/json/dojo/v1/status` route, hardening, roles and permissions (without the guard rails), and the audit log. See `security.md`. Everything else below is still design.
+**Build status (repo copy):** built and tested on the live server: settings, the live and test secrets, the `/json/dojo/v1/stadas` route, hardening, roles and permissions (without the guard rails), and the audit log. See `security.md`. Everything else below is still design.
 
 Tags used below: **Decided** (you said so), *Suggested* (my proposal, not yet agreed), **Open** (needs a decision).
 
@@ -32,6 +32,7 @@ Tags used below: **Decided** (you said so), *Suggested* (my proposal, not yet ag
 6. Versioned API at `/dojo/v1/`, with a **live** and a **test** secret (both stored hashed).
 7. Deletion is **automatic wherever possible.**
 8. Tables are built to the **data and performance rules** in section 15.
+9. **API route names are in Irish**, in ASCII with the fadas stripped. See section 16.
 
 ## 3. Security
 
@@ -248,7 +249,7 @@ A core club table covering **books, equipment and other items**: items, copies, 
 - **Public polls are informal** (feedback, fun, quizzes). **Public quizzes** are self-paced, with **no leaderboard and nothing stored about the player.**
 - Times are stored in UTC and shown in Dublin time. *Suggested naming:* `_at` for a date and time, `_on` for a date.
 
-**Decided naming:** `poll`, `question`, `options`, `approval` (`pending` or `approved`), `state`, `results`, and routes `/polls`, `/polls/{id}`, `/polls/{id}/vote`, `/polls/{id}/results`, `/polls/{id}/close`.
+**Decided naming:** `poll`, `question`, `options`, `approval` (`pending` or `approved`), `state` and `results` for the data. The routes are in Irish (section 16): `/pobalbhreith`, `/pobalbhreith/{id}`, `/pobalbhreith/{id}/votai`, `/pobalbhreith/{id}/torthai` and `/pobalbhreith/{id}/dun`.
 
 ## 8. Retention
 
@@ -366,3 +367,36 @@ It reads sessions, polls, policies, proposals, the blog, finance, pathways, the 
 - **The cleanup job only tidies.** It deletes expired rows, and rows past their retention period (section 8), once a day. It must also be safe to run twice, and to skip a day.
 - **Real cron.** WP-cron only runs when someone visits, and this site is quiet. Where the host offers it, a real scheduled job calls `wp-cron.php` (and WP-cron's own trigger is switched off). **Open:** confirm the host's cron (its Jobs feature).
 - **Deadlines held as dates** (the 90-day message deletion, the 6-month persona deletion) are also checked on read, so the item disappears from lists on its date.
+
+## 16. API route names (Irish)
+
+**Decided (1 Dec 2026).** The main routes are named in Irish, so ninjas can learn the words and the club's language shows in its code.
+
+- **Paths only.** Only the path part of a route is Irish. JSON field names, PHP code, admin screens and docs stay English.
+- **ASCII, no fadas.** A path is plain ASCII with the fadas stripped (`seisiúin` is written `seisiuin`). People who know Irish will read it correctly. The Irish word is kept in the table below.
+- **Same rules as before.** Every route needs `X-Dojo-Secret`, and it is limited to the scope (live or test) of that secret.
+- **Sign-in routes (decided):** `rochtain` (access) with `isteach` (sign in), `amach` (sign out) and `mise` (me). For example, `POST /dojo/v1/rochtain/isteach`.
+
+**All other names below are proposals to be checked with an Irish speaker** (tearma.ie is the national terminology database) **before they are used.** A route is only renamed in a patch that changes its code and docs together.
+
+| English | Route | Irish word |
+| --- | --- | --- |
+| access, sign in, sign out, me | `rochtain`, `isteach`, `amach`, `mise` | decided |
+| status | `stadas` | stádas |
+| settings | `socruithe` | socruithe |
+| dojo year | `bliain` | bliain |
+| sessions | `seisiuin` | seisiúin |
+| codes | `coid` | cóid |
+| polls | `pobalbhreith` | pobalbhreith |
+| votes, results, close | `votai`, `torthai`, `dun` | vótaí, torthaí, dún |
+| quizzes | to confirm (`tracht-na-gceist`) | tráth na gceist |
+| personas | `pearsana` | pearsana |
+| library, loans | `leabharlann`, `iasachtai` | leabharlann, iasachtaí |
+| members | `baill` | baill |
+| registry, registration | `clar`, `claru` | clár, clárú |
+| messages | to confirm (`litir` or `teachtaireachtai`) | litir, teachtaireachtaí |
+| blog, policies, proposals | `blag`, `polasaithe`, `moltai` | blag, polasaithe, moltaí |
+| pathways, belts, achievements | `conairi`, `criosanna`, `eacht` | conairí, criosanna, éacht |
+| finance | `airgeadas` | airgeadas |
+| rota, tonight, attendance | `rota`, `anocht`, `freastal` | rota, anocht, freastal |
+| audit log | `iniuchadh` | iniúchadh |

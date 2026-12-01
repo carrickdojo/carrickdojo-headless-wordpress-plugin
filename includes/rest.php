@@ -1,10 +1,10 @@
 <?php
 // The plugin's REST API: the address the club site's server calls.
 //
-// Addresses look like:  https://cms.example.org/json/dojo/v1/status
+// Addresses look like:  https://cms.example.org/json/dojo/v1/stadas
 //   json       the prefix we set (WordPress's default is "wp-json")
 //   dojo/v1    this plugin, version 1 of its API
-//   status     the route
+//   stadas     the route (Irish for "status"; route names are Irish, ASCII, no fadas)
 //
 // EVERY route here needs the secret in the "X-Dojo-Secret" header. There are
 // no public routes. Which secret matched (live or test) decides whether the
@@ -12,7 +12,7 @@
 //
 // Note: the /json prefix needs "pretty permalinks" in WordPress (Settings >
 // Permalinks: anything but "Plain"). Without them, use
-// ?rest_route=/dojo/v1/status instead.
+// ?rest_route=/dojo/v1/stadas instead.
 
 declare(strict_types=1);
 
@@ -32,7 +32,7 @@ add_filter('rest_url_prefix', static fn(): string => 'json');
 function register_routes(): void {
 	register_rest_route(
 		REST_NAMESPACE,
-		'/status',
+		'/stadas',
 		[
 			'methods' => 'GET',
 			'callback' => __NAMESPACE__ . '\\route_status',
@@ -51,7 +51,7 @@ function rest_permission(\WP_REST_Request $request): true|\WP_Error {
 	return new \WP_Error('dojo_unauthorised', 'Not allowed.', ['status' => 401]);
 }
 
-// GET /dojo/v1/status: "is the plugin there, and which scope is this secret?"
+// GET /dojo/v1/stadas: "is the plugin there, and which scope is this secret?"
 // Used to test the connection. Returns no personal data.
 function route_status(\WP_REST_Request $request): \WP_REST_Response {
 	$settings = settings_get();
