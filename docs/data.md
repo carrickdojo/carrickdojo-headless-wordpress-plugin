@@ -41,6 +41,18 @@ Every club-data row has a `scope`: `live` or `test`. The secret the club site se
 | `topic` | Optional |
 | `public_message` | Optional, shown to the public through the club site |
 
+### How years and sessions work
+
+Code: `includes/years.php` (logic), `includes/admin-years.php` and `includes/admin-sessions.php` (screens), `includes/rest-sessions.php` (API).
+
+1. **Dojo Year screen** (Champion, Webmaster): create a year with a name, dates, two halves and breaks (date ranges). A **Live / Test** switch at the top chooses the scope.
+2. **Generate** creates one **draft** session for every club weekday (set on the Settings page) between the year's dates, skipping the breaks. It is safe to run again: a date that already has a session in that scope is left alone.
+3. **Confirm** turns the year's drafts into **planned** sessions and the year into **active**.
+4. **Copy** makes a new draft year from an old one, with every date moved 52 weeks (364 days) later so the weekday stays the same. No sessions are copied: click Generate on the new year.
+5. **Sessions screen** (Champion, Webmaster, Technical Mentor, Mentor): edit topic, public message, times and venue (empty means "use the club settings"); **cancel** a planned or changed session with a public message; **reinstate** a cancelled one; **move** a session to another date in the same year (it becomes `changed`); **delete** a draft. A confirmed session can only be cancelled, never deleted.
+6. **API:** the club site reads sessions through `GET /dojo/v1/seisiuin` (see `security.md`). Drafts are never returned. A blank time or venue falls back to the club settings.
+7. Every change is written to the audit log by kind and date (never anything personal).
+
 ### `dojo_audit`: the audit log
 
 See `security.md`.

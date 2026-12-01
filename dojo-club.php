@@ -32,7 +32,7 @@ const VERSION = '1.0.0-dev';
 
 // Bump this whenever the database tables or the roles change. On the next page
 // load, the plugin sees the saved number is older and brings them up to date.
-const SCHEMA_VERSION = '2';
+const SCHEMA_VERSION = '3';
 
 // Where the saved schema number lives, and the flag that asks for the web
 // addresses (rewrite rules) to be rebuilt once.
@@ -47,9 +47,13 @@ require_once __DIR__ . '/includes/roles.php';
 require_once __DIR__ . '/includes/audit.php';
 require_once __DIR__ . '/includes/tables.php';
 require_once __DIR__ . '/includes/health.php';
+require_once __DIR__ . '/includes/years.php';
+require_once __DIR__ . '/includes/rest-sessions.php';
 require_once __DIR__ . '/includes/hardening.php';
 require_once __DIR__ . '/includes/rest.php';
 require_once __DIR__ . '/includes/admin.php';
+require_once __DIR__ . '/includes/admin-years.php';
+require_once __DIR__ . '/includes/admin-sessions.php';
 
 // Runs once, when someone clicks "Activate" on the Plugins page.
 function activate(): void {

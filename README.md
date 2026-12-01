@@ -8,7 +8,7 @@ It is the only addition to a default WordPress site. WordPress is **headless**: 
 
 ## Status
 
-Early development (`1.0.0-dev`). Built so far: club settings, the live and test secrets, a status route, hardening, roles and permissions, and a tamper-evident audit log. Everything else is design.
+Early development (`1.0.0-dev`). Built so far: club settings, the live and test secrets, a status route, hardening, roles and permissions, a tamper-evident audit log, a Health panel, dojo years with session generation, and read routes for sessions. Everything else is design.
 
 ## Docs
 

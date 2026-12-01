@@ -6,7 +6,7 @@
 // Champion?". It checks "does this person have the permission?", so a
 // permission can move between roles without changing any other code.
 //
-// For now only three permissions exist. More are added with the features
+// For now only five permissions exist. More are added with the features
 // that need them. One person can hold several roles.
 //
 // Not done yet (planned): the guard rails (nobody changes their own roles;
@@ -24,21 +24,23 @@ if (!defined('ABSPATH')) {
 const CAP_SETTINGS = 'dojo_manage_settings'; // Change the club settings.
 const CAP_SECRETS = 'dojo_manage_secrets'; // Regenerate the live and test secrets.
 const CAP_AUDIT = 'dojo_view_audit'; // Read the audit log.
+const CAP_YEARS = 'dojo_manage_years'; // Create and edit dojo years, generate and confirm their sessions.
+const CAP_SESSIONS = 'dojo_manage_sessions'; // Cancel, move and edit sessions.
 
-const ALL_CAPS = [CAP_SETTINGS, CAP_SECRETS, CAP_AUDIT];
+const ALL_CAPS = [CAP_SETTINGS, CAP_SECRETS, CAP_AUDIT, CAP_YEARS, CAP_SESSIONS];
 
 // The roles: name shown to people, and the permissions each one holds.
 // Every role also gets WordPress's basic "read" permission, so the person can sign in.
 const DOJO_ROLES = [
-	'dojo_champion' => ['label' => 'Champion', 'caps' => [CAP_SETTINGS, CAP_AUDIT]],
+	'dojo_champion' => ['label' => 'Champion', 'caps' => [CAP_SETTINGS, CAP_AUDIT, CAP_YEARS, CAP_SESSIONS]],
 	'dojo_safeguarding_officer' => ['label' => 'Safeguarding Officer', 'caps' => [CAP_AUDIT]],
-	'dojo_technical_mentor' => ['label' => 'Technical Mentor', 'caps' => []],
-	'dojo_mentor' => ['label' => 'Mentor', 'caps' => []],
+	'dojo_technical_mentor' => ['label' => 'Technical Mentor', 'caps' => [CAP_SESSIONS]],
+	'dojo_mentor' => ['label' => 'Mentor', 'caps' => [CAP_SESSIONS]],
 	'dojo_volunteer' => ['label' => 'Volunteer', 'caps' => []],
 	'dojo_committee' => ['label' => 'Committee', 'caps' => []],
 	// The Webmaster holds the keys (settings and secrets). The audit log is
 	// what keeps this role accountable, so it can't read the log's private detail.
-	'dojo_webmaster' => ['label' => 'Webmaster', 'caps' => [CAP_SETTINGS, CAP_SECRETS]],
+	'dojo_webmaster' => ['label' => 'Webmaster', 'caps' => [CAP_SETTINGS, CAP_SECRETS, CAP_YEARS, CAP_SESSIONS]],
 ];
 
 // Creates the roles if missing, and makes each role's permissions match the

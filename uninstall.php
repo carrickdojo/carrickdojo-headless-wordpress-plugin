@@ -29,7 +29,7 @@ foreach (['dojo_champion', 'dojo_safeguarding_officer', 'dojo_technical_mentor',
 // The permissions given to the built-in Administrator role.
 $administrator = get_role('administrator');
 if ($administrator !== null) {
-	foreach (['dojo_manage_settings', 'dojo_manage_secrets', 'dojo_view_audit'] as $cap) {
+	foreach (['dojo_manage_settings', 'dojo_manage_secrets', 'dojo_view_audit', 'dojo_manage_years', 'dojo_manage_sessions'] as $cap) {
 		$administrator->remove_cap($cap);
 	}
 }

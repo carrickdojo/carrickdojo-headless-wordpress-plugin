@@ -20,6 +20,8 @@ if (!defined('ABSPATH')) {
 function admin_menu(): void {
 	add_menu_page('Dojo Club', 'Dojo Club', CAP_SETTINGS, 'dojo-club', __NAMESPACE__ . '\\page_settings', 'dashicons-groups', 58);
 	add_submenu_page('dojo-club', 'Dojo Club settings', 'Settings', CAP_SETTINGS, 'dojo-club', __NAMESPACE__ . '\\page_settings');
+	add_submenu_page('dojo-club', 'Dojo Year', 'Dojo Year', CAP_YEARS, 'dojo-club-years', __NAMESPACE__ . '\\page_years');
+	add_submenu_page('dojo-club', 'Dojo Club sessions', 'Sessions', CAP_SESSIONS, 'dojo-club-sessions', __NAMESPACE__ . '\\page_sessions');
 	add_submenu_page('dojo-club', 'Dojo Club audit log', 'Audit log', CAP_AUDIT, 'dojo-club-audit', __NAMESPACE__ . '\\page_audit');
 }
 add_action('admin_menu', __NAMESPACE__ . '\\admin_menu');

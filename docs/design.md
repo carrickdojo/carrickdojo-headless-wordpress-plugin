@@ -2,7 +2,7 @@
 
 **Status: complete draft for approval.** Workflow: nothing is built without an explicit yes to a specific step, one small step at a time, changes as `git apply` patches, every command with its folder and a one-line description.
 
-**Build status (repo copy):** built and tested on the live server: settings, the live and test secrets, the `/json/dojo/v1/stadas` route, hardening, roles and permissions (without the guard rails), and the audit log. See `security.md`. Everything else below is still design.
+**Build status (repo copy):** built and tested on the live server: settings, the live and test secrets, the `/json/dojo/v1/stadas` route, hardening, roles and permissions (without the guard rails), the audit log, the Health panel, the live/test scope, dojo years, session generation and the session read routes (phase 2, first part). See `security.md` and `data.md`. Everything else below is still design.
 
 Tags used below: **Decided** (you said so), *Suggested* (my proposal, not yet agreed), **Open** (needs a decision).
 
