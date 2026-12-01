@@ -19,8 +19,11 @@ if (!defined('ABSPATH')) {
 }
 
 // What a dojo year or a session can be.
-const YEAR_STATUSES = ['draft', 'active', 'archived'];
-const SESSION_STATUSES = ['draft', 'planned', 'cancelled', 'changed'];
+// A year is "active" until it is ended on the End Year screen, then "archived".
+// A session is "planned" when it is created, then "cancelled" or "changed" (moved).
+// (There are no drafts: a year and its sessions are live as soon as they exist.)
+const YEAR_STATUSES = ['active', 'archived'];
+const SESSION_STATUSES = ['planned', 'cancelled', 'changed'];
 
 // Table names. WordPress adds its own prefix (usually "wp_").
 function years_table(): string {
@@ -54,15 +57,17 @@ function tables_install(): void {
   ends_on date NOT NULL,
   halves text NOT NULL,
   breaks text NOT NULL,
-  status varchar(10) NOT NULL DEFAULT 'draft',
+  status varchar(10) NOT NULL DEFAULT 'active',
   PRIMARY KEY  (id),
   UNIQUE KEY scope_name (scope,name)
 ) {$charset};"
 	);
 
 	// One club session. An empty start_time, end_time or venue_name means "use
-	// the club settings". UNIQUE KEY scope_session_on: one session per date
-	// per scope, so generating a year twice can't create duplicates.
+	// the club settings". is_oneoff is 1 for a session added by hand outside the
+	// normal club weekday (it is never copied into the next year).
+	// UNIQUE KEY scope_session_on: one session per date per scope, so
+	// generating a year twice can't create duplicates.
 	dbDelta(
 		"CREATE TABLE {$sessions} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -72,12 +77,23 @@ function tables_install(): void {
   start_time varchar(5) NOT NULL DEFAULT '',
   end_time varchar(5) NOT NULL DEFAULT '',
   venue_name varchar(120) NOT NULL DEFAULT '',
-  status varchar(10) NOT NULL DEFAULT 'draft',
+  status varchar(10) NOT NULL DEFAULT 'planned',
   topic varchar(120) NOT NULL DEFAULT '',
-  public_message varchar(255) NOT NULL DEFAULT '',
+  is_oneoff tinyint(1) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY  (id),
   UNIQUE KEY scope_session_on (scope,session_on),
   KEY year_id (year_id)
 ) {$charset};"
 	);
+
+	// Clean-up for schema version 4. dbDelta only ever ADDS things, so what it
+	// can't do is done here, and each step is safe to run again:
+	//  - the public message column was removed from sessions;
+	//  - years and sessions no longer have a "draft" status (drafts, which only
+	//    ever held test data, become live).
+	if ($wpdb->get_var("SHOW COLUMNS FROM {$sessions} LIKE 'public_message'") !== null) {
+		$wpdb->query("ALTER TABLE {$sessions} DROP COLUMN public_message");
+	}
+	$wpdb->query("UPDATE {$sessions} SET status = 'planned' WHERE status = 'draft'");
+	$wpdb->query("UPDATE {$years} SET status = 'active' WHERE status = 'draft'");
 }

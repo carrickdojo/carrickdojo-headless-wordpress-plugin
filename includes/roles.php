@@ -24,7 +24,7 @@ if (!defined('ABSPATH')) {
 const CAP_SETTINGS = 'dojo_manage_settings'; // Change the club settings.
 const CAP_SECRETS = 'dojo_manage_secrets'; // Regenerate the live and test secrets.
 const CAP_AUDIT = 'dojo_view_audit'; // Read the audit log.
-const CAP_YEARS = 'dojo_manage_years'; // Create and edit dojo years, generate and confirm their sessions.
+const CAP_YEARS = 'dojo_manage_years'; // Create (New Year), edit, end and delete dojo years.
 const CAP_SESSIONS = 'dojo_manage_sessions'; // Cancel, move and edit sessions.
 
 const ALL_CAPS = [CAP_SETTINGS, CAP_SECRETS, CAP_AUDIT, CAP_YEARS, CAP_SESSIONS];

@@ -10,7 +10,9 @@
 //   GET /dojo/v1/seisiuin/YYYY-MM-DD    one session by its date
 //
 // Like every route, these need the X-Dojo-Secret header, and they only see
-// sessions of the secret's scope (live or test). Drafts are never returned.
+// sessions of the secret's scope (live or test). Cancelled sessions are
+// returned too (status "cancelled"), so a calendar can show them struck out.
+// Each session says whether it is a one-off ("oneoff": true).
 // Nothing here returns personal data.
 
 declare(strict_types=1);
@@ -101,7 +103,7 @@ function route_sessions(\WP_REST_Request $request): \WP_REST_Response|\WP_Error 
 // Tonight's session: the session whose date is today in the club's timezone.
 // Returns {"date": "...", "session": {...} or null}.
 function route_session_tonight(\WP_REST_Request $request): \WP_REST_Response {
-	$today = (new \DateTimeImmutable('now', new \DateTimeZone((string) settings_value('timezone'))))->format('Y-m-d');
+	$today = club_today();
 	$row = session_get_by_date($today);
 	$visible = $row !== null && in_array($row['status'], PUBLIC_SESSION_STATUSES, true);
 

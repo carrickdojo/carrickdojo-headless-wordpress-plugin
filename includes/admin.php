@@ -1,7 +1,10 @@
 <?php
-// The screens inside wp-admin: a "Dojo Club" menu with two pages.
+// The screens inside wp-admin: a "Dojo Club" menu. This file holds the first
+// and last pages; the year and session screens are in admin-years.php and
+// admin-sessions.php.
 //
 //   Settings   the club's basic settings, and the live and test secrets
+//   Sessions, New Year, End Year   (see those files)
 //   Audit log  the record of important actions
 //
 // Each page only shows to people who hold the matching permission (see
@@ -20,8 +23,9 @@ if (!defined('ABSPATH')) {
 function admin_menu(): void {
 	add_menu_page('Dojo Club', 'Dojo Club', CAP_SETTINGS, 'dojo-club', __NAMESPACE__ . '\\page_settings', 'dashicons-groups', 58);
 	add_submenu_page('dojo-club', 'Dojo Club settings', 'Settings', CAP_SETTINGS, 'dojo-club', __NAMESPACE__ . '\\page_settings');
-	add_submenu_page('dojo-club', 'Dojo Year', 'Dojo Year', CAP_YEARS, 'dojo-club-years', __NAMESPACE__ . '\\page_years');
 	add_submenu_page('dojo-club', 'Dojo Club sessions', 'Sessions', CAP_SESSIONS, 'dojo-club-sessions', __NAMESPACE__ . '\\page_sessions');
+	add_submenu_page('dojo-club', 'New dojo year', 'New Year', CAP_YEARS, 'dojo-club-new-year', __NAMESPACE__ . '\\page_new_year');
+	add_submenu_page('dojo-club', 'End dojo year', 'End Year', CAP_YEARS, 'dojo-club-end-year', __NAMESPACE__ . '\\page_end_year');
 	add_submenu_page('dojo-club', 'Dojo Club audit log', 'Audit log', CAP_AUDIT, 'dojo-club-audit', __NAMESPACE__ . '\\page_audit');
 }
 add_action('admin_menu', __NAMESPACE__ . '\\admin_menu');

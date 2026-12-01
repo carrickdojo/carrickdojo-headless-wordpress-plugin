@@ -46,6 +46,12 @@ function health_index_ok(string $table, string $index, bool $unique): bool {
 	return !$unique || (string) $rows[0]['Non_unique'] === '0';
 }
 
+// True if the table has a column of this name.
+function health_column_exists(string $table, string $column): bool {
+	global $wpdb;
+	return $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$table} LIKE %s", $wpdb->esc_like($column))) !== null;
+}
+
 // Runs every check and returns the list of rows.
 function health_checks(): array {
 	global $wpdb;
@@ -69,6 +75,10 @@ function health_checks(): array {
 		years_table() => ['scope_name' => true],
 		sessions_table() => ['scope_session_on' => true, 'year_id' => false],
 	];
+	// Columns that must exist, and old columns that must be gone (dbDelta adds
+	// columns but never removes them, so schema 4 drops the old one itself).
+	$must_have = [sessions_table() => ['is_oneoff']];
+	$must_lack = [sessions_table() => ['public_message']];
 	foreach ($tables as $table => $indexes) {
 		$label = 'Table ' . $table;
 		if (!health_table_exists($table)) {
@@ -81,10 +91,24 @@ function health_checks(): array {
 				$missing[] = $index;
 			}
 		}
+		$problems = [];
+		if ($missing !== []) {
+			$problems[] = 'indexes missing: ' . implode(', ', $missing);
+		}
+		foreach ($must_have[$table] ?? [] as $column) {
+			if (!health_column_exists($table, $column)) {
+				$problems[] = 'column missing: ' . $column;
+			}
+		}
+		foreach ($must_lack[$table] ?? [] as $column) {
+			if (health_column_exists($table, $column)) {
+				$problems[] = 'old column still there: ' . $column;
+			}
+		}
 		$count = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table}");
-		$rows[] = $missing === []
-			? health_row($label, 'ok', 'Exists, indexes present, ' . $count . ' row(s).')
-			: health_row($label, 'fail', 'Exists, but indexes missing: ' . implode(', ', $missing) . '.');
+		$rows[] = $problems === []
+			? health_row($label, 'ok', 'Exists, indexes and columns present, ' . $count . ' row(s).')
+			: health_row($label, 'fail', 'Exists, but ' . implode('; ', $problems) . '.');
 	}
 
 	// The database server.

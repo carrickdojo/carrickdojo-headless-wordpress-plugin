@@ -32,7 +32,7 @@ const VERSION = '1.0.0-dev';
 
 // Bump this whenever the database tables or the roles change. On the next page
 // load, the plugin sees the saved number is older and brings them up to date.
-const SCHEMA_VERSION = '3';
+const SCHEMA_VERSION = '4';
 
 // Where the saved schema number lives, and the flag that asks for the web
 // addresses (rewrite rules) to be rebuilt once.

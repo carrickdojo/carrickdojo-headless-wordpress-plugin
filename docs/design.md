@@ -2,7 +2,7 @@
 
 **Status: complete draft for approval.** Workflow: nothing is built without an explicit yes to a specific step, one small step at a time, changes as `git apply` patches, every command with its folder and a one-line description.
 
-**Build status (repo copy):** built and tested on the live server: settings, the live and test secrets, the `/json/dojo/v1/stadas` route, hardening, roles and permissions (without the guard rails), the audit log, the Health panel, the live/test scope, dojo years, session generation and the session read routes (phase 2, first part). See `security.md` and `data.md`. Everything else below is still design.
+**Build status (repo copy):** built and tested on the live server: settings, the live and test secrets, the `/json/dojo/v1/stadas` route, hardening, roles and permissions (without the guard rails), the audit log, the Health panel, the live/test scope, dojo years (New Year, End Year), their sessions, one-off sessions, bulk cancel and reinstate, and the session read routes (phase 2, first part). See `security.md` and `data.md`. Everything else below is still design.
 
 Tags used below: **Decided** (you said so), *Suggested* (my proposal, not yet agreed), **Open** (needs a decision).
 
@@ -99,9 +99,9 @@ Also accepted into scope: attendance and check-in, a mentor-to-child ratio check
 - **Capacity: 50 ninjas, and 13 ninjas per mentor.** Both are settings, and **the lower of the two always applies.**
 - **When full:** registration is always open unless full. When full, the registration form closes and shows a "full, please contact us" message. This is handled **by phone**, as it is today (it hasn't happened yet). **No waiting list for now.**
 - *Suggested (you said OK):* registrations for the dojo year decide when the form closes. Check-ins decide the warning on the Tonight screen.
-- **Setup flow:** choose the dojo year, set the weekday, time and venue, tick the breaks (school holidays and closures) on a calendar, then **Generate year**. Sessions are created as drafts, and nothing is live until confirmed. **Copy last year** rolls the dates forward.
-- **Each session** has a date, times, venue, status (planned, cancelled, changed), an optional topic, a public message, a rota, a test flag, and its codes and check-in.
-- **Quick actions:** cancel with a public message, move a date, bulk edit.
+- **Setup flow (decided):** **New Year** creates the dojo year **and its sessions** in one step: name, dates, two halves and the breaks (school holidays and closures). The sessions are either every club weekday outside the breaks, or **the session dates of an earlier year**, moved forward 52 weeks. There are **no drafts**: the year and its sessions are live as soon as they exist. **End Year** archives a year once it has no future sessions left (they must be cancelled first), and can delete a year created by mistake. **One-off sessions** are added by hand on the Sessions screen.
+- **Each session** has a date, times, venue, status (planned, cancelled, changed), an optional topic, a one-off flag, a rota, and its codes and check-in. A session has no public message. The scope (real or test) is its test flag.
+- **Quick actions:** cancel, reinstate (one or several at once), move a date. The club site shows the sessions as a calendar, read from the API.
 - **Test mode:** a flag keeps test sessions and votes out of reports.
 
 ### Rota (decided in outline, to be refined later)
@@ -290,7 +290,7 @@ A fully vetted, documented policy (a row per field: purpose, legal basis, who se
   - **Decided.** **Nothing skips the digest.** Urgent items are **flagged in wp-admin**, and the flags are **assessed at each session.** No immediate emails.
   - *Suggested.* Emails are **notice only**: no names or personal data, just a link to the console. Email is off unless a person opts in.
   - *Suggested.* Notices to **parents** are sent only to guardians who ticked "email updates", and are kept to a minimum.
-- **Admin menu (decided additions, grouping open).** Screens: **Tonight** (see section 6; replaces the Dashboard while a session is on), **Dojo Year** (years, halves, breaks, Generate year, Copy last year), **Sessions** (list or calendar, topic, cancel and move, codes), **Rota** (who is on, unavailable, ratio warning, cover requests), **Polls**, **Quizzes**, **Proposals**, **Showcase**, **Library**, **Pathways** (schemes, paths), **Achievements** (the public list, giving awards), **Personas** (list, deleting soon, mark to keep, merge into a member), **Members** (including belt, pathway and achievement progress), **Badges** (print one or many QR cards on a normal printer, revoke, reprint), **Registry**, **Messages** (the four allowed roles only), **Notices** (the console notices, plus each person's email settings; and notices to parents and mentors), **Blog**, **Policies**, **Approvals**, **Rights and deletions** (data requests, deleting-soon items, retention actions), **Reports** (attendance, numbers by tier, annual figures for finance and grants), **Finance**, **Settings** (venue, contact details, capacity, ratio, subjects list, test mode), **Tools**, **Audit log**. Each screen shows only if the role allows. **Open:** how these are grouped into menus.
+- **Admin menu (decided additions, grouping open).** Screens: **Tonight** (see section 6; replaces the Dashboard while a session is on), **New Year** and **End Year** (years, halves, breaks, creating and ending a year), **Sessions** (list, topic, cancel and move, one-off sessions, codes), **Rota** (who is on, unavailable, ratio warning, cover requests), **Polls**, **Quizzes**, **Proposals**, **Showcase**, **Library**, **Pathways** (schemes, paths), **Achievements** (the public list, giving awards), **Personas** (list, deleting soon, mark to keep, merge into a member), **Members** (including belt, pathway and achievement progress), **Badges** (print one or many QR cards on a normal printer, revoke, reprint), **Registry**, **Messages** (the four allowed roles only), **Notices** (the console notices, plus each person's email settings; and notices to parents and mentors), **Blog**, **Policies**, **Approvals**, **Rights and deletions** (data requests, deleting-soon items, retention actions), **Reports** (attendance, numbers by tier, annual figures for finance and grants), **Finance**, **Settings** (venue, contact details, capacity, ratio, subjects list, test mode), **Tools**, **Audit log**. Each screen shows only if the role allows. **Open:** how these are grouped into menus.
 
 ## 11. Changes to the club site
 
@@ -359,7 +359,7 @@ It reads sessions, polls, policies, proposals, the blog, finance, pathways, the 
 - **Looking up by a hash** (a code, a sign-in token, a badge token, a recovery code) uses a **unique index** on the hash column.
 - **Votes:** an index on `(poll_id, question_id)`, so a tally is one indexed read.
 - **"One vote each" is enforced by the database.** `dojo_voted` has a **unique key** on `(poll_id, question_id, voter)`. The code does an `INSERT` and treats a duplicate-key error as "already voted". It never does "check, then insert": two quick requests could both pass the check.
-- **One row per session date:** a unique index on the session's `session_on`, so Generate year can be re-run safely.
+- **One row per session date:** a unique index on the session's `session_on`, so creating sessions can be re-run safely.
 
 ### Expiry
 - **Anything that expires carries a `valid_until` column** (UTC): session codes, sign-in tokens, badge tokens, one-night codes, recovery codes.

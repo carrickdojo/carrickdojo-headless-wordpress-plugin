@@ -28,7 +28,7 @@ There are two: **live** and **test**. The club site's server sends one in the `X
 | Route | What it does |
 | --- | --- |
 | `GET /dojo/v1/stadas` | Returns the plugin version, the club name and the scope of the secret used. For testing the connection. No personal data. |
-| `GET /dojo/v1/seisiuin` | The sessions (not drafts), oldest first. Optional `?from=YYYY-MM-DD&to=YYYY-MM-DD`. |
+| `GET /dojo/v1/seisiuin` | The sessions, oldest first, including cancelled ones (`status` says so) and one-offs (`oneoff: true`). Optional `?from=YYYY-MM-DD&to=YYYY-MM-DD`, for a calendar month. |
 | `GET /dojo/v1/seisiuin/anocht` | Tonight's session (by the club's timezone), or `null`. |
 | `GET /dojo/v1/seisiuin/YYYY-MM-DD` | One session by its date, or `404`. |
 
@@ -64,10 +64,10 @@ Code checks **permissions**, never role names. For now there are five:
 | `dojo_manage_settings` | Change the club settings | Champion, Webmaster |
 | `dojo_manage_secrets` | Regenerate the live and test secrets | Webmaster |
 | `dojo_view_audit` | Read the audit log | Champion, Safeguarding Officer |
-| `dojo_manage_years` | Create and edit dojo years, generate and confirm their sessions | Champion, Webmaster |
-| `dojo_manage_sessions` | Cancel, move and edit sessions | Champion, Webmaster, Technical Mentor, Mentor |
+| `dojo_manage_years` | Create (New Year), edit, end and delete dojo years | Champion, Webmaster |
+| `dojo_manage_sessions` | Cancel, reinstate, move and edit sessions, and add one-off sessions | Champion, Webmaster, Technical Mentor, Mentor |
 
-The built-in **Administrator** role gets all three, because WordPress cannot stop an administrator granting themselves anything. Roles: Champion, Safeguarding Officer, Technical Mentor, Mentor, Volunteer, Committee, Webmaster. One person can hold several. The Webmaster cannot read the audit log: the log is what keeps that role accountable.
+The built-in **Administrator** role gets all five, because WordPress cannot stop an administrator granting themselves anything. Roles: Champion, Safeguarding Officer, Technical Mentor, Mentor, Volunteer, Committee, Webmaster. One person can hold several. The Webmaster cannot read the audit log: the log is what keeps that role accountable.
 
 Not built yet: the guard rails (nobody changes their own roles; only the Champion or Safeguarding Officer grants registry access), passkey two-factor, rate limiting.
 

@@ -1,8 +1,16 @@
 <?php
-// The "Dojo Year" screen in wp-admin: list, create and edit dojo years, then
-// Generate year, Confirm year and Copy last year. The logic is in years.php.
+// The "New Year" and "End Year" screens in wp-admin. The logic is in years.php.
+//
+//   New Year   creates a dojo year AND its sessions in one go. The sessions are
+//              either generated from the club weekday, or taken from an earlier
+//              year's dates. The same form edits a year's name, dates, halves
+//              and breaks (editing never touches the sessions).
+//   End Year   archives a year once it has no future sessions left, and deletes
+//              a year that was created by mistake.
+//
 // This file also holds a few helpers the Sessions screen shares: the live/test
-// switch, the redirect after saving, and the notice messages.
+// switch, the redirect after saving, the notice messages, and keeping what was
+// typed when a form is refused.
 //
 // How a button works: each button is a small form that posts to admin-post.php
 // with a hidden "action". WordPress sends it to the matching handler below,
@@ -57,16 +65,20 @@ function render_scope_switch(string $page, string $scope, array $args = []): voi
 }
 
 // The sentences for the notice and error codes. Sentences only, no personal data.
+// %1$d and %2$d are filled with the two numbers in the address (a and b).
 function admin_messages(): array {
 	return [
 		'saved' => 'Saved.',
-		'generated' => 'Sessions generated.',
-		'confirmed' => 'Year confirmed.',
-		'copied' => 'Year copied. Check its dates, then click Generate.',
+		'year_created' => 'Year created. %1$d session(s) were created; %2$d date(s) were left out (in a break, outside the year, or already used).',
+		'ended' => 'Year ended.',
+		'year_deleted' => 'Year and its sessions deleted.',
+		'session_added' => 'One-off session added.',
 		'cancelled' => 'Session cancelled.',
 		'reinstated' => 'Session reinstated.',
 		'moved' => 'Session moved.',
-		'deleted' => 'Draft session deleted.',
+		'bulk_cancelled' => '%1$d session(s) cancelled; %2$d skipped (they could not be cancelled).',
+		'bulk_reinstated' => '%1$d session(s) reinstated; %2$d skipped (they were not cancelled).',
+		'bulk_none' => 'Tick at least one session first.',
 		'year_name' => 'The year name must be 1 to 20 letters, digits, spaces or hyphens, for example 2026-27.',
 		'year_dates' => 'Give a valid start and end date for the year.',
 		'year_order' => 'The year cannot end before it starts.',
@@ -74,7 +86,11 @@ function admin_messages(): array {
 		'year_half' => 'Each half needs a name and a valid start and end date (end not before start).',
 		'year_break' => 'Each break needs a valid start and end date (end not before start).',
 		'year_exists' => 'A year with that name already exists.',
-		'year_archived' => 'That year is archived. Change its status first.',
+		'year_ended' => 'That year has already been ended.',
+		'year_open' => 'That year still has future sessions that are not cancelled. Cancel them first, then end the year.',
+		'year_sessions_outside' => 'Some of this year\'s sessions would fall outside the new dates. Keep the dates wide enough for them.',
+		'delete_name' => 'The name you typed does not match the year. Nothing was deleted.',
+		'oneoff_no_year' => 'That date is not inside an active dojo year in this data. Create the year first (New Year).',
 		'session_state' => 'That cannot be done to a session in its current state.',
 		'session_date' => 'Give a valid date.',
 		'session_outside' => 'The new date must be inside the dojo year.',
@@ -92,6 +108,7 @@ function render_notice(): void {
 		return;
 	}
 	$messages = admin_messages();
+	$good = ['saved', 'year_created', 'ended', 'year_deleted', 'session_added', 'cancelled', 'reinstated', 'moved', 'bulk_cancelled', 'bulk_reinstated'];
 	$codes = array_filter(explode(',', sanitize_text_field(wp_unslash((string) $_GET['notice']))));
 	$a = isset($_GET['a']) ? absint(wp_unslash((string) $_GET['a'])) : 0;
 	$b = isset($_GET['b']) ? absint(wp_unslash((string) $_GET['b'])) : 0;
@@ -101,16 +118,28 @@ function render_notice(): void {
 		if (!isset($messages[$code])) {
 			continue;
 		}
-		$text = $messages[$code];
-		// Two codes carry numbers.
-		if ($code === 'generated') {
-			$text = 'Sessions generated: ' . $a . ' created, ' . $b . ' already existed.';
-		} elseif ($code === 'confirmed') {
-			$text = 'Year confirmed: ' . $a . ' session(s) are now planned.';
-		}
-		$is_good = in_array($code, ['saved', 'generated', 'confirmed', 'copied', 'cancelled', 'reinstated', 'moved', 'deleted'], true);
-		echo '<div class="notice ' . ($is_good ? 'notice-success' : 'notice-error') . ' is-dismissible"><p>' . esc_html($text) . '</p></div>';
+		// sprintf puts the two numbers into %1$d and %2$d. Messages without them are unchanged.
+		$text = sprintf($messages[$code], $a, $b);
+		echo '<div class="notice ' . (in_array($code, $good, true) ? 'notice-success' : 'notice-error') . ' is-dismissible"><p>' . esc_html($text) . '</p></div>';
 	}
+}
+
+// When a form is refused, what was typed is kept here for a few minutes (for
+// this user only), so the form can be filled in again instead of emptied. Only
+// the form's own fields are kept (dates and names), nothing personal.
+function form_key(string $form): string {
+	return 'dojo_club_form_' . get_current_user_id() . '_' . $form;
+}
+
+function form_keep(string $form, array $values): void {
+	set_transient(form_key($form), $values, 10 * MINUTE_IN_SECONDS);
+}
+
+// Returns what was kept (and forgets it), or an empty list.
+function form_take(string $form): array {
+	$values = get_transient(form_key($form));
+	delete_transient(form_key($form));
+	return is_array($values) ? $values : [];
 }
 
 // ---------------------------------------------------------------------------
@@ -138,67 +167,55 @@ function posted_list(string $key): array {
 	return isset($_POST[$key]) && is_array($_POST[$key]) ? wp_unslash($_POST[$key]) : [];
 }
 
-// Create or edit a year.
+// New Year (creates the year and its sessions) or edit a year.
 function handle_year_save(): void {
 	$scope = years_guard('dojo_club_year_save');
 	$id = (int) posted('year_id');
+	$copy_from = (int) posted('copy_from');
 
-	$result = year_save(
-		$id > 0 ? $id : null,
-		[
-			'name' => posted('name'),
-			'starts_on' => posted('starts_on'),
-			'ends_on' => posted('ends_on'),
-			'status' => $id > 0 ? posted('status') : 'draft',
-			'halves' => posted_list('halves'),
-			'breaks' => posted_list('breaks'),
-		]
-	);
+	$raw = [
+		'name' => posted('name'),
+		'starts_on' => posted('starts_on'),
+		'ends_on' => posted('ends_on'),
+		'halves' => posted_list('halves'),
+		'breaks' => posted_list('breaks'),
+	];
+
+	$result = $id > 0 ? year_save($id, $raw) : year_create($raw, $copy_from);
 	if ($result['ok']) {
-		admin_back('dojo-club-years', $scope, 'saved', ['edit' => $result['id']]);
+		if ($id > 0) {
+			admin_back('dojo-club-end-year', $scope, 'saved');
+		}
+		admin_back('dojo-club-sessions', $scope, 'year_created', ['a' => $result['created'], 'b' => $result['skipped'], 'year' => $result['id']]);
 	}
-	admin_back('dojo-club-years', $scope, implode(',', $result['errors']), $id > 0 ? ['edit' => $id] : []);
+
+	// Refused: keep what was typed and show the form again.
+	form_keep('year', $raw + ['copy_from' => $copy_from]);
+	admin_back('dojo-club-new-year', $scope, implode(',', $result['errors']), ['kept' => 1] + ($id > 0 ? ['edit' => $id] : []));
 }
 add_action('admin_post_dojo_club_year_save', __NAMESPACE__ . '\\handle_year_save');
 
-// Generate the draft sessions of a year.
-function handle_year_generate(): void {
-	$scope = years_guard('dojo_club_year_generate');
-	$result = year_generate((int) posted('year_id'));
-	if ($result['ok']) {
-		admin_back('dojo-club-years', $scope, 'generated', ['a' => $result['created'], 'b' => $result['existing']]);
-	}
-	admin_back('dojo-club-years', $scope, implode(',', $result['errors']));
+// End Year.
+function handle_year_end(): void {
+	$scope = years_guard('dojo_club_year_end');
+	$result = year_end((int) posted('year_id'));
+	admin_back('dojo-club-end-year', $scope, $result['ok'] ? 'ended' : implode(',', $result['errors']));
 }
-add_action('admin_post_dojo_club_year_generate', __NAMESPACE__ . '\\handle_year_generate');
+add_action('admin_post_dojo_club_year_end', __NAMESPACE__ . '\\handle_year_end');
 
-// Confirm a year (drafts become planned).
-function handle_year_confirm(): void {
-	$scope = years_guard('dojo_club_year_confirm');
-	$result = year_confirm((int) posted('year_id'));
-	if ($result['ok']) {
-		admin_back('dojo-club-years', $scope, 'confirmed', ['a' => $result['confirmed']]);
-	}
-	admin_back('dojo-club-years', $scope, implode(',', $result['errors']));
+// Delete a year (and its sessions).
+function handle_year_delete(): void {
+	$scope = years_guard('dojo_club_year_delete');
+	$result = year_delete((int) posted('year_id'), posted('typed_name'));
+	admin_back('dojo-club-end-year', $scope, $result['ok'] ? 'year_deleted' : implode(',', $result['errors']));
 }
-add_action('admin_post_dojo_club_year_confirm', __NAMESPACE__ . '\\handle_year_confirm');
-
-// Copy a year into a new draft year.
-function handle_year_copy(): void {
-	$scope = years_guard('dojo_club_year_copy');
-	$result = year_copy((int) posted('year_id'), posted('new_name'));
-	if ($result['ok']) {
-		admin_back('dojo-club-years', $scope, 'copied', ['edit' => $result['id']]);
-	}
-	admin_back('dojo-club-years', $scope, implode(',', $result['errors']));
-}
-add_action('admin_post_dojo_club_year_copy', __NAMESPACE__ . '\\handle_year_copy');
+add_action('admin_post_dojo_club_year_delete', __NAMESPACE__ . '\\handle_year_delete');
 
 // ---------------------------------------------------------------------------
-// The screen
+// New Year: the screen
 // ---------------------------------------------------------------------------
 
-function page_years(): void {
+function page_new_year(): void {
 	if (!current_user_can(CAP_YEARS)) {
 		wp_die('You are not allowed to see this page.', 403);
 	}
@@ -207,22 +224,146 @@ function page_years(): void {
 
 	// Editing a year? ?edit=ID. If it isn't found, show the "new year" form.
 	$editing = isset($_GET['edit']) ? year_get(absint(wp_unslash((string) $_GET['edit']))) : null;
+
+	// What to put in the form: what was typed before a refusal, else the year
+	// being edited, else (?from=ID) an earlier year's dates moved forward 52 weeks.
+	$values = [];
+	if (isset($_GET['kept'])) {
+		$values = form_take('year');
+	} elseif ($editing !== null) {
+		$values = $editing;
+	} elseif (isset($_GET['from'])) {
+		$source = year_get(absint(wp_unslash((string) $_GET['from'])));
+		$values = $source === null ? [] : year_shifted_values($source);
+	}
 	?>
 	<div class="wrap">
-		<h1>Dojo Year</h1>
+		<h1><?php echo $editing === null ? 'New Year' : 'Edit ' . esc_html($editing['name']); ?></h1>
 		<?php render_notice(); ?>
-		<?php render_scope_switch('dojo-club-years', $scope); ?>
+		<?php render_scope_switch('dojo-club-new-year', $scope, $editing === null ? [] : ['edit' => $editing['id']]); ?>
 
-		<p>A dojo year has two halves and some breaks. <strong>Generate</strong> makes a draft session for every club day (set on the Settings page: <?php echo esc_html(ucfirst((string) settings_value('weekday'))); ?>) that is not in a break. <strong>Confirm</strong> turns the drafts into planned sessions. Generating again is safe: dates that already have a session are left alone.</p>
+		<?php if ($editing === null) : ?>
+			<p>Creates the dojo year <strong>and its sessions</strong>, ready to use. Sessions are on the club day (set on the Settings page: <?php echo esc_html(ucfirst((string) settings_value('weekday'))); ?>), except in breaks, or you can take the dates from an earlier year. One-off sessions are added later, on the Sessions screen.</p>
+			<?php if ($years !== [] && !isset($_GET['from']) && !isset($_GET['kept'])) : ?>
+				<p><a href="<?php echo esc_url(admin_url_for('dojo-club-new-year', $scope, ['from' => $years[0]['id']])); ?>">Fill in the form from <?php echo esc_html($years[0]['name']); ?> (dates moved forward 52 weeks)</a></p>
+			<?php endif; ?>
+		<?php else : ?>
+			<p>Changing a year does not change its sessions. The new dates must still contain all of them.</p>
+		<?php endif; ?>
+
+		<?php render_year_form($values, $editing, $years, $scope); ?>
+	</div>
+	<?php
+}
+
+// The create / edit form. $values are the field values (see page_new_year).
+// $editing is the year being edited, or null for a new year.
+function render_year_form(array $values, ?array $editing, array $years, string $scope): void {
+	$halves = is_array($values['halves'] ?? null) ? $values['halves'] : [];
+	$breaks = is_array($values['breaks'] ?? null) ? $values['breaks'] : [];
+	$copy_from = (int) ($values['copy_from'] ?? 0);
+	// Always show two half rows, and the existing breaks plus three blank rows.
+	// (Blank rows are ignored when saving.)
+	while (count($halves) < 2) {
+		$halves[] = ['name' => '', 'starts_on' => '', 'ends_on' => ''];
+	}
+	for ($i = 0; $i < 3; $i++) {
+		$breaks[] = ['name' => '', 'starts_on' => '', 'ends_on' => ''];
+	}
+	?>
+	<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+		<input type="hidden" name="action" value="dojo_club_year_save">
+		<input type="hidden" name="scope" value="<?php echo esc_attr($scope); ?>">
+		<input type="hidden" name="year_id" value="<?php echo esc_attr((string) ($editing['id'] ?? 0)); ?>">
+		<?php wp_nonce_field('dojo_club_year_save'); ?>
+
+		<table class="form-table" role="presentation">
+			<tr>
+				<th scope="row"><label for="year-name">Name</label></th>
+				<td><input type="text" id="year-name" name="name" value="<?php echo esc_attr((string) ($values['name'] ?? '')); ?>" maxlength="20" placeholder="2026-27"></td>
+			</tr>
+			<tr>
+				<th scope="row">Year runs</th>
+				<td>
+					<input type="date" name="starts_on" value="<?php echo esc_attr((string) ($values['starts_on'] ?? '')); ?>"> to
+					<input type="date" name="ends_on" value="<?php echo esc_attr((string) ($values['ends_on'] ?? '')); ?>">
+				</td>
+			</tr>
+			<tr>
+				<th scope="row">Halves</th>
+				<td>
+					<?php foreach ($halves as $i => $half) : ?>
+						<p>
+							<input type="text" name="halves[<?php echo (int) $i; ?>][name]" value="<?php echo esc_attr((string) ($half['name'] ?? '')); ?>" placeholder="Name" maxlength="40">
+							<input type="date" name="halves[<?php echo (int) $i; ?>][starts_on]" value="<?php echo esc_attr((string) ($half['starts_on'] ?? '')); ?>"> to
+							<input type="date" name="halves[<?php echo (int) $i; ?>][ends_on]" value="<?php echo esc_attr((string) ($half['ends_on'] ?? '')); ?>">
+						</p>
+					<?php endforeach; ?>
+					<p class="description">For example: first half, September to Christmas. Second half, Christmas to summer.</p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row">Breaks</th>
+				<td>
+					<?php foreach ($breaks as $i => $break) : ?>
+						<p>
+							<input type="text" name="breaks[<?php echo (int) $i; ?>][name]" value="<?php echo esc_attr((string) ($break['name'] ?? '')); ?>" placeholder="Name (optional)" maxlength="40">
+							<input type="date" name="breaks[<?php echo (int) $i; ?>][starts_on]" value="<?php echo esc_attr((string) ($break['starts_on'] ?? '')); ?>"> to
+							<input type="date" name="breaks[<?php echo (int) $i; ?>][ends_on]" value="<?php echo esc_attr((string) ($break['ends_on'] ?? '')); ?>">
+						</p>
+					<?php endforeach; ?>
+					<p class="description">School holidays and closures. No sessions are created on these days. To remove a break, clear its dates and save.</p>
+				</td>
+			</tr>
+			<?php if ($editing === null && $years !== []) : ?>
+				<tr>
+					<th scope="row"><label for="year-copy">Session dates</label></th>
+					<td>
+						<select id="year-copy" name="copy_from">
+							<option value="0">Every <?php echo esc_html((string) settings_value('weekday')); ?> except in breaks</option>
+							<?php foreach ($years as $option) : ?>
+								<option value="<?php echo esc_attr((string) $option['id']); ?>" <?php selected($copy_from, (int) $option['id']); ?>>Take the dates from <?php echo esc_html($option['name']); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<p class="description">Taking the dates moves each of that year's sessions forward 52 weeks, so the weekday stays the same. One-off and cancelled sessions are not copied, and dates in this year's breaks are left out.</p>
+					</td>
+				</tr>
+			<?php endif; ?>
+		</table>
+		<?php submit_button($editing === null ? 'Create year and sessions' : 'Save year'); ?>
+	</form>
+	<?php
+}
+
+// ---------------------------------------------------------------------------
+// End Year: the screen
+// ---------------------------------------------------------------------------
+
+function page_end_year(): void {
+	if (!current_user_can(CAP_YEARS)) {
+		wp_die('You are not allowed to see this page.', 403);
+	}
+	$scope = admin_scope();
+	$years = years_list();
+	?>
+	<div class="wrap">
+		<h1>End Year</h1>
+		<?php render_notice(); ?>
+		<?php render_scope_switch('dojo-club-end-year', $scope); ?>
+
+		<p><strong>End year</strong> archives a year once it has no future sessions left. Cancel or close any that remain first (on the Sessions screen). An ended year no longer accepts one-off sessions. <strong>Delete</strong> removes a year, and all its sessions, that was created by mistake.</p>
 
 		<table class="widefat striped">
 			<thead><tr><th>Year</th><th>Dates</th><th>Status</th><th>Sessions</th><th>Actions</th></tr></thead>
 			<tbody>
 			<?php if ($years === []) : ?>
-				<tr><td colspan="5">No years yet in <?php echo esc_html($scope); ?> data. Create one below.</td></tr>
+				<tr><td colspan="5">No years yet in <?php echo esc_html($scope); ?> data. Use New Year to create one.</td></tr>
 			<?php endif; ?>
 			<?php foreach ($years as $year) : ?>
-				<?php $counts = year_counts((int) $year['id']); ?>
+				<?php
+				$counts = year_counts((int) $year['id']);
+				$future = $year['status'] === 'active' ? year_open_future((int) $year['id']) : 0;
+				?>
 				<tr>
 					<td><strong><?php echo esc_html($year['name']); ?></strong></td>
 					<td><?php echo esc_html($year['starts_on'] . ' to ' . $year['ends_on']); ?></td>
@@ -235,38 +376,33 @@ function page_years(): void {
 						}
 						echo esc_html($parts === [] ? 'none' : implode(', ', $parts));
 						?>
-						<?php if ($counts !== []) : ?>
-							<br><a href="<?php echo esc_url(admin_url_for('dojo-club-sessions', $scope, ['year' => $year['id']])); ?>">Open sessions</a>
-						<?php endif; ?>
+						<br><a href="<?php echo esc_url(admin_url_for('dojo-club-sessions', $scope, ['year' => $year['id']])); ?>">Open sessions</a>
 					</td>
 					<td>
-						<a class="button" href="<?php echo esc_url(admin_url_for('dojo-club-years', $scope, ['edit' => $year['id']])); ?>">Edit</a>
-						<?php render_year_button('dojo_club_year_generate', 'Generate', (int) $year['id'], $scope); ?>
-						<?php if (($counts['draft'] ?? 0) > 0) : ?>
-							<?php render_year_button('dojo_club_year_confirm', 'Confirm ' . $counts['draft'] . ' draft(s)', (int) $year['id'], $scope, 'Confirm this year? The draft sessions become planned.'); ?>
+						<a class="button" href="<?php echo esc_url(admin_url_for('dojo-club-new-year', $scope, ['edit' => $year['id']])); ?>">Edit</a>
+						<?php if ($year['status'] === 'active' && $future === 0) : ?>
+							<?php render_year_button('dojo_club_year_end', 'End year', (int) $year['id'], $scope, 'End this year? It will be archived.'); ?>
+						<?php elseif ($future > 0) : ?>
+							<span class="description"><?php echo esc_html((string) $future); ?> future session(s) still planned: cancel them to end this year.</span>
 						<?php endif; ?>
-						<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display: inline-block;">
-							<input type="hidden" name="action" value="dojo_club_year_copy">
+						<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display: inline-block;" onsubmit="return confirm('Delete this year and ALL its sessions? This cannot be undone.');">
+							<input type="hidden" name="action" value="dojo_club_year_delete">
 							<input type="hidden" name="scope" value="<?php echo esc_attr($scope); ?>">
 							<input type="hidden" name="year_id" value="<?php echo esc_attr((string) $year['id']); ?>">
-							<?php wp_nonce_field('dojo_club_year_copy'); ?>
-							<input type="text" name="new_name" placeholder="New year name" size="12" maxlength="20">
-							<button type="submit" class="button">Copy</button>
+							<?php wp_nonce_field('dojo_club_year_delete'); ?>
+							<input type="text" name="typed_name" placeholder="Type the year name" size="14" maxlength="20" autocomplete="off">
+							<button type="submit" class="button">Delete</button>
 						</form>
 					</td>
 				</tr>
 			<?php endforeach; ?>
 			</tbody>
 		</table>
-
-		<h2><?php echo $editing === null ? 'New year' : 'Edit ' . esc_html($editing['name']); ?></h2>
-		<?php render_year_form($editing, $scope); ?>
 	</div>
 	<?php
 }
 
-// One small button form for a year (Generate or Confirm). $confirm is an
-// optional "are you sure?" question.
+// One small button form for a year. $confirm is an optional "are you sure?" question.
 function render_year_button(string $action, string $label, int $year_id, string $scope, string $confirm = ''): void {
 	?>
 	<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display: inline-block;"<?php echo $confirm === '' ? '' : ' onsubmit="return confirm(' . esc_attr(wp_json_encode($confirm)) . ');"'; // phpcs:ignore WordPress.Security.EscapeOutput ?>>
@@ -275,81 +411,6 @@ function render_year_button(string $action, string $label, int $year_id, string 
 		<input type="hidden" name="year_id" value="<?php echo esc_attr((string) $year_id); ?>">
 		<?php wp_nonce_field($action); ?>
 		<button type="submit" class="button"><?php echo esc_html($label); ?></button>
-	</form>
-	<?php
-}
-
-// The create / edit form. $year is the year being edited, or null for a new one.
-function render_year_form(?array $year, string $scope): void {
-	$halves = $year['halves'] ?? [];
-	$breaks = $year['breaks'] ?? [];
-	// Always show two half rows, and the existing breaks plus three blank rows.
-	// (Blank rows are ignored when saving. Save again to get more blank rows.)
-	while (count($halves) < 2) {
-		$halves[] = ['name' => '', 'starts_on' => '', 'ends_on' => ''];
-	}
-	for ($i = 0; $i < 3; $i++) {
-		$breaks[] = ['name' => '', 'starts_on' => '', 'ends_on' => ''];
-	}
-	?>
-	<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-		<input type="hidden" name="action" value="dojo_club_year_save">
-		<input type="hidden" name="scope" value="<?php echo esc_attr($scope); ?>">
-		<input type="hidden" name="year_id" value="<?php echo esc_attr((string) ($year['id'] ?? 0)); ?>">
-		<?php wp_nonce_field('dojo_club_year_save'); ?>
-
-		<table class="form-table" role="presentation">
-			<tr>
-				<th scope="row"><label for="year-name">Name</label></th>
-				<td><input type="text" id="year-name" name="name" value="<?php echo esc_attr($year['name'] ?? ''); ?>" maxlength="20" placeholder="2026-27"></td>
-			</tr>
-			<tr>
-				<th scope="row">Year runs</th>
-				<td>
-					<input type="date" name="starts_on" value="<?php echo esc_attr($year['starts_on'] ?? ''); ?>"> to
-					<input type="date" name="ends_on" value="<?php echo esc_attr($year['ends_on'] ?? ''); ?>">
-				</td>
-			</tr>
-			<?php if ($year !== null) : ?>
-				<tr>
-					<th scope="row"><label for="year-status">Status</label></th>
-					<td>
-						<select id="year-status" name="status">
-							<?php foreach (YEAR_STATUSES as $status) : ?>
-								<option value="<?php echo esc_attr($status); ?>" <?php selected($year['status'], $status); ?>><?php echo esc_html($status); ?></option>
-							<?php endforeach; ?>
-						</select>
-					</td>
-				</tr>
-			<?php endif; ?>
-			<tr>
-				<th scope="row">Halves</th>
-				<td>
-					<?php foreach ($halves as $i => $half) : ?>
-						<p>
-							<input type="text" name="halves[<?php echo (int) $i; ?>][name]" value="<?php echo esc_attr($half['name']); ?>" placeholder="Name" maxlength="40">
-							<input type="date" name="halves[<?php echo (int) $i; ?>][starts_on]" value="<?php echo esc_attr($half['starts_on']); ?>"> to
-							<input type="date" name="halves[<?php echo (int) $i; ?>][ends_on]" value="<?php echo esc_attr($half['ends_on']); ?>">
-						</p>
-					<?php endforeach; ?>
-					<p class="description">For example: first half, September to Christmas. Second half, Christmas to summer.</p>
-				</td>
-			</tr>
-			<tr>
-				<th scope="row">Breaks</th>
-				<td>
-					<?php foreach ($breaks as $i => $break) : ?>
-						<p>
-							<input type="text" name="breaks[<?php echo (int) $i; ?>][name]" value="<?php echo esc_attr($break['name']); ?>" placeholder="Name (optional)" maxlength="40">
-							<input type="date" name="breaks[<?php echo (int) $i; ?>][starts_on]" value="<?php echo esc_attr($break['starts_on']); ?>"> to
-							<input type="date" name="breaks[<?php echo (int) $i; ?>][ends_on]" value="<?php echo esc_attr($break['ends_on']); ?>">
-						</p>
-					<?php endforeach; ?>
-					<p class="description">School holidays and closures. No sessions are generated on these days. To remove a break, clear its dates and save.</p>
-				</td>
-			</tr>
-		</table>
-		<?php submit_button($year === null ? 'Create year' : 'Save year'); ?>
 	</form>
 	<?php
 }

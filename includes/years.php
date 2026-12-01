@@ -4,10 +4,13 @@
 // rest-sessions.php).
 //
 // A DOJO YEAR is one club year, such as "2026-27", with two halves and some
-// breaks (school holidays and closures). "Generate year" creates one DRAFT
-// session for every club day in the year that isn't in a break. "Confirm year"
-// turns those drafts into PLANNED sessions. A session can then be cancelled,
-// moved or given a topic.
+// breaks (school holidays and closures). "New Year" creates the year AND its
+// sessions in one go: either one session for every club day that isn't in a
+// break, or the dates of an earlier year moved forward 52 weeks. Sessions are
+// planned from the start (there are no drafts). A session can then be
+// cancelled, reinstated, moved or given a topic, and one-off sessions can be
+// added by hand. "End Year" archives a year once it has no future sessions
+// left, and a year added by mistake can be deleted.
 //
 // Every query here is limited to the current scope (live or test) with
 // scope_where(), and every change is written to the audit log.
@@ -80,7 +83,7 @@ function year_get(int $id): ?array {
 	return is_array($row) ? year_decode($row) : null;
 }
 
-// How many sessions a year has in each status, for example ['draft' => 30, 'planned' => 2].
+// How many sessions a year has in each status, for example ['planned' => 30, 'cancelled' => 2].
 function year_counts(int $year_id): array {
 	global $wpdb;
 	$table = sessions_table();
@@ -100,8 +103,8 @@ function year_counts(int $year_id): array {
 // ---------------------------------------------------------------------------
 
 // Checks the form input for a year and tidies it.
-// $raw has: name, starts_on, ends_on, status (optional), halves (a list of
-// name/starts_on/ends_on), breaks (a list of name/starts_on/ends_on).
+// $raw has: name, starts_on, ends_on, halves (a list of name/starts_on/ends_on),
+// breaks (a list of name/starts_on/ends_on).
 // Rows left completely blank are ignored. Returns ['data' => [...], 'errors' => [...]].
 function years_parse(array $raw): array {
 	$errors = [];
@@ -123,11 +126,6 @@ function years_parse(array $raw): array {
 		$errors[] = 'year_long';
 	}
 
-	$status = (string) ($raw['status'] ?? 'draft');
-	if (!in_array($status, YEAR_STATUSES, true)) {
-		$status = 'draft';
-	}
-
 	// Halves and breaks share the same checks: a valid start and end date, end not before start.
 	$halves = years_parse_ranges($raw['halves'] ?? [], true, 'year_half', $errors);
 	$breaks = years_parse_ranges($raw['breaks'] ?? [], false, 'year_break', $errors);
@@ -137,7 +135,6 @@ function years_parse(array $raw): array {
 			'name' => $name,
 			'starts_on' => $starts,
 			'ends_on' => $ends,
-			'status' => $status,
 			'halves' => $halves,
 			'breaks' => $breaks,
 		],
@@ -172,9 +169,11 @@ function years_parse_ranges(mixed $rows, bool $needs_name, string $error, array 
 }
 
 // Creates a year ($id null) or updates one. Returns ['ok' => true, 'id' => id], or errors.
+// Editing a year changes only the year itself, never its sessions.
 function year_save(?int $id, array $raw): array {
 	global $wpdb;
 	$table = years_table();
+	$sessions_table = sessions_table();
 	$scope = scope_require();
 
 	$parsed = years_parse($raw);
@@ -197,11 +196,11 @@ function year_save(?int $id, array $raw): array {
 		'ends_on' => $data['ends_on'],
 		'halves' => wp_json_encode($data['halves']),
 		'breaks' => wp_json_encode($data['breaks']),
-		'status' => $data['status'],
 	];
 
 	if ($id === null) {
 		$row['scope'] = $scope;
+		$row['status'] = 'active';
 		$ok = $wpdb->insert($table, $row, ['%s', '%s', '%s', '%s', '%s', '%s', '%s']);
 		if ($ok === false) {
 			return ['ok' => false, 'errors' => ['db']];
@@ -214,7 +213,14 @@ function year_save(?int $id, array $raw): array {
 	if (year_get($id) === null) {
 		return ['ok' => false, 'errors' => ['not_found']];
 	}
-	$ok = $wpdb->update($table, $row, ['id' => $id, 'scope' => $scope], ['%s', '%s', '%s', '%s', '%s', '%s'], ['%d', '%s']);
+	// New dates must still contain every session the year already has.
+	$outside = (int) $wpdb->get_var(
+		$wpdb->prepare("SELECT COUNT(*) FROM {$sessions_table} WHERE year_id = %d AND (session_on < %s OR session_on > %s) AND ", $id, $data['starts_on'], $data['ends_on']) . scope_where()
+	);
+	if ($outside > 0) {
+		return ['ok' => false, 'errors' => ['year_sessions_outside']];
+	}
+	$ok = $wpdb->update($table, $row, ['id' => $id, 'scope' => $scope], ['%s', '%s', '%s', '%s', '%s'], ['%d', '%s']);
 	if ($ok === false) {
 		return ['ok' => false, 'errors' => ['db']];
 	}
@@ -223,32 +229,75 @@ function year_save(?int $id, array $raw): array {
 }
 
 // ---------------------------------------------------------------------------
-// Years: generate, confirm, copy
+// Years: New Year, End Year, delete
 // ---------------------------------------------------------------------------
 
-// Creates a DRAFT session for every club weekday between the year's start and
-// end dates, except days inside a break. Safe to run again: a date that
-// already has a session (in this scope) is left alone and counted as existing.
-// Returns ['ok' => true, 'created' => n, 'existing' => n].
-function year_generate(int $id): array {
-	global $wpdb;
-	$year = year_get($id);
-	if ($year === null) {
-		return ['ok' => false, 'errors' => ['not_found']];
-	}
-	if ($year['status'] === 'archived') {
-		return ['ok' => false, 'errors' => ['year_archived']];
+// The New Year button: creates the year, then its sessions.
+// $copy_from is the id of an earlier year to take the session dates from, or 0
+// to generate them from the club weekday.
+// Returns ['ok' => true, 'id' => n, 'created' => n, 'skipped' => n], or errors.
+// "skipped" counts dates left out because they fall in a break or outside the year.
+function year_create(array $raw, int $copy_from = 0): array {
+	$source = null;
+	if ($copy_from > 0) {
+		$source = year_get($copy_from);
+		if ($source === null) {
+			return ['ok' => false, 'errors' => ['not_found']];
+		}
 	}
 
+	$saved = year_save(null, $raw);
+	if (!$saved['ok']) {
+		return $saved;
+	}
+	$year = year_get((int) $saved['id']);
+	if ($year === null) {
+		return ['ok' => false, 'errors' => ['db']];
+	}
+
+	$counts = $source === null ? year_generate($year) : year_copy_sessions($year, $source);
+	audit_log(
+		'sessions_created',
+		'Sessions were created for a new dojo year.',
+		'scope ' . scope_require() . ', year ' . $year['name'] . ', ' . ($source === null ? 'from the club weekday' : 'copied from ' . $source['name']) . ', created ' . $counts['created'] . ', skipped ' . $counts['skipped']
+	);
+	return ['ok' => true, 'id' => (int) $year['id'], 'created' => $counts['created'], 'skipped' => $counts['skipped']];
+}
+
+// Adds one planned session. Returns true if it was added, false if the date
+// already has a session in this scope (the unique key refuses a second one,
+// and INSERT IGNORE turns that refusal into "added 0 rows").
+// $values may hold start_time, end_time, venue_name and topic.
+function session_insert(int $year_id, string $date, bool $oneoff = false, array $values = []): bool {
+	global $wpdb;
+	$table = sessions_table();
+	$values = array_merge(['start_time' => '', 'end_time' => '', 'venue_name' => '', 'topic' => ''], $values);
+	$added = $wpdb->query(
+		$wpdb->prepare(
+			"INSERT IGNORE INTO {$table} (scope, year_id, session_on, start_time, end_time, venue_name, status, topic, is_oneoff) VALUES (%s, %d, %s, %s, %s, %s, 'planned', %s, %d)",
+			scope_require(),
+			$year_id,
+			$date,
+			$values['start_time'],
+			$values['end_time'],
+			$values['venue_name'],
+			$values['topic'],
+			$oneoff ? 1 : 0
+		)
+	);
+	return $added === 1;
+}
+
+// Creates a planned session for every club weekday between the year's start and
+// end dates, except days inside a break. Returns ['created' => n, 'skipped' => n]
+// where "skipped" counts dates that already had a session.
+function year_generate(array $year): array {
 	// The club's weekday from the settings, as a number 1 (Monday) to 7 (Sunday).
 	$weekday = array_search(settings_value('weekday'), WEEKDAYS, true);
 	$weekday = $weekday === false ? 2 : $weekday + 1;
 
-	$table = sessions_table();
-	$scope = scope_require();
 	$created = 0;
-	$existing = 0;
-
+	$skipped = 0;
 	$day = date_obj($year['starts_on']);
 	$last = date_obj($year['ends_on']);
 	$one_day = new \DateInterval('P1D');
@@ -256,27 +305,36 @@ function year_generate(int $id): array {
 	while ($day <= $last) {
 		$date = $day->format('Y-m-d');
 		if ((int) $day->format('N') === $weekday && !date_in_breaks($date, $year['breaks'])) {
-			// INSERT IGNORE skips a row the unique key (scope + date) would refuse.
-			// It returns 1 if a row was added and 0 if the date already had one.
-			$added = $wpdb->query(
-				$wpdb->prepare(
-					"INSERT IGNORE INTO {$table} (scope, year_id, session_on, status) VALUES (%s, %d, %s, 'draft')",
-					$scope,
-					$id,
-					$date
-				)
-			);
-			if ($added === 1) {
-				$created++;
-			} else {
-				$existing++;
-			}
+			session_insert((int) $year['id'], $date) ? $created++ : $skipped++;
 		}
 		$day = $day->add($one_day);
 	}
+	return ['created' => $created, 'skipped' => $skipped];
+}
 
-	audit_log('year_generated', 'Sessions were generated for a dojo year.', 'scope ' . $scope . ', year ' . $year['name'] . ', created ' . $created . ', already existed ' . $existing);
-	return ['ok' => true, 'created' => $created, 'existing' => $existing];
+// Creates the new year's sessions from an earlier year: every regular session of
+// that year (not one-offs, and not cancelled ones) moved forward 52 weeks, so the
+// weekday stays the same. A date that falls in one of the NEW year's breaks, or
+// outside the new year, is left out and counted as skipped.
+function year_copy_sessions(array $year, array $source): array {
+	global $wpdb;
+	$table = sessions_table();
+	$rows = $wpdb->get_results(
+		$wpdb->prepare("SELECT session_on FROM {$table} WHERE year_id = %d AND is_oneoff = 0 AND status <> 'cancelled' AND ", (int) $source['id']) . scope_where() . ' ORDER BY session_on ASC',
+		ARRAY_A
+	);
+
+	$created = 0;
+	$skipped = 0;
+	foreach (is_array($rows) ? $rows : [] as $row) {
+		$date = date_shift($row['session_on']);
+		if ($date < $year['starts_on'] || $date > $year['ends_on'] || date_in_breaks($date, $year['breaks'])) {
+			$skipped++;
+			continue;
+		}
+		session_insert((int) $year['id'], $date) ? $created++ : $skipped++;
+	}
+	return ['created' => $created, 'skipped' => $skipped];
 }
 
 // True if the date falls inside any of the break ranges (the ends are included).
@@ -289,55 +347,86 @@ function date_in_breaks(string $date, array $breaks): bool {
 	return false;
 }
 
-// Confirms a year: its draft sessions become PLANNED, and the year becomes ACTIVE.
-// Returns ['ok' => true, 'confirmed' => n].
-function year_confirm(int $id): array {
-	global $wpdb;
-	$year = year_get($id);
-	if ($year === null) {
-		return ['ok' => false, 'errors' => ['not_found']];
-	}
-	if ($year['status'] === 'archived') {
-		return ['ok' => false, 'errors' => ['year_archived']];
-	}
-
-	$sessions = sessions_table();
-	$confirmed = $wpdb->query(
-		$wpdb->prepare("UPDATE {$sessions} SET status = 'planned' WHERE year_id = %d AND status = 'draft' AND ", $id) . scope_where()
-	);
-	$wpdb->update(years_table(), ['status' => 'active'], ['id' => $id, 'scope' => scope_require()], ['%s'], ['%d', '%s']);
-
-	$confirmed = is_int($confirmed) ? $confirmed : 0;
-	audit_log('year_confirmed', 'A dojo year was confirmed.', 'scope ' . scope_require() . ', year ' . $year['name'] . ', sessions confirmed ' . $confirmed);
-	return ['ok' => true, 'confirmed' => $confirmed];
-}
-
-// Makes a NEW draft year from an existing one, moving every date forward 52
-// weeks so the weekday stays the same. No sessions are copied: use Generate.
-// Returns the same as year_save().
-function year_copy(int $source_id, string $new_name): array {
-	$source = year_get($source_id);
-	if ($source === null) {
-		return ['ok' => false, 'errors' => ['not_found']];
-	}
-
+// The values for the New Year form when "start from an earlier year" is chosen:
+// that year's dates, halves and breaks moved forward 52 weeks. Never the name.
+function year_shifted_values(array $source): array {
 	$shift = static fn(array $range): array => [
 		'name' => $range['name'],
 		'starts_on' => date_shift($range['starts_on']),
 		'ends_on' => date_shift($range['ends_on']),
 	];
+	return [
+		'name' => '',
+		'starts_on' => date_shift($source['starts_on']),
+		'ends_on' => date_shift($source['ends_on']),
+		'halves' => array_map($shift, $source['halves']),
+		'breaks' => array_map($shift, $source['breaks']),
+		'copy_from' => (int) $source['id'],
+	];
+}
 
-	return year_save(
-		null,
-		[
-			'name' => $new_name,
-			'starts_on' => date_shift($source['starts_on']),
-			'ends_on' => date_shift($source['ends_on']),
-			'status' => 'draft',
-			'halves' => array_map($shift, $source['halves']),
-			'breaks' => array_map($shift, $source['breaks']),
-		]
+// Today's date (YYYY-MM-DD) in the club's timezone.
+function club_today(): string {
+	return (new \DateTimeImmutable('now', new \DateTimeZone((string) settings_value('timezone'))))->format('Y-m-d');
+}
+
+// How many sessions of a year are still to come and not cancelled. A year can
+// only be ended when this is 0.
+function year_open_future(int $year_id): int {
+	global $wpdb;
+	$table = sessions_table();
+	return (int) $wpdb->get_var(
+		$wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE year_id = %d AND status IN ('planned','changed') AND session_on >= %s AND ", $year_id, club_today()) . scope_where()
 	);
+}
+
+// The End Year button: archives an active year that has no future sessions left.
+function year_end(int $id): array {
+	global $wpdb;
+	$year = year_get($id);
+	if ($year === null) {
+		return ['ok' => false, 'errors' => ['not_found']];
+	}
+	if ($year['status'] !== 'active') {
+		return ['ok' => false, 'errors' => ['year_ended']];
+	}
+	if (year_open_future($id) > 0) {
+		return ['ok' => false, 'errors' => ['year_open']];
+	}
+	$wpdb->update(years_table(), ['status' => 'archived'], ['id' => $id, 'scope' => scope_require()], ['%s'], ['%d', '%s']);
+	audit_log('year_ended', 'A dojo year was ended.', 'scope ' . scope_require() . ', year ' . $year['name']);
+	return ['ok' => true];
+}
+
+// Deletes a year AND all its sessions, for a year created by mistake. The caller
+// must type the year's name as a safeguard. (Once attendance or polls hang off
+// sessions, this will be refused for a year that has any.)
+function year_delete(int $id, string $typed_name): array {
+	global $wpdb;
+	$year = year_get($id);
+	if ($year === null) {
+		return ['ok' => false, 'errors' => ['not_found']];
+	}
+	if (trim($typed_name) !== $year['name']) {
+		return ['ok' => false, 'errors' => ['delete_name']];
+	}
+	$scope = scope_require();
+	$wpdb->delete(sessions_table(), ['year_id' => $id, 'scope' => $scope], ['%d', '%s']);
+	$wpdb->delete(years_table(), ['id' => $id, 'scope' => $scope], ['%d', '%s']);
+	audit_log('year_deleted', 'A dojo year and its sessions were deleted.', 'scope ' . $scope . ', year ' . $year['name']);
+	return ['ok' => true];
+}
+
+// The active year (in the current scope) whose dates contain this date, or null.
+// One-off sessions are attached to it.
+function year_for_date(string $date): ?array {
+	global $wpdb;
+	$table = years_table();
+	$row = $wpdb->get_row(
+		$wpdb->prepare("SELECT * FROM {$table} WHERE status = 'active' AND starts_on <= %s AND ends_on >= %s AND ", $date, $date) . scope_where() . ' ORDER BY starts_on DESC LIMIT 1',
+		ARRAY_A
+	);
+	return is_array($row) ? year_decode($row) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -379,8 +468,9 @@ function session_update_row(int $id, array $values): bool {
 	return $result !== false;
 }
 
-// Cancels a planned or changed session, with a message the public can read.
-function session_cancel(int $id, string $message): array {
+// Cancels a planned or changed session. $log is false when many sessions are
+// cancelled together (the caller then writes one audit entry for all of them).
+function session_cancel(int $id, bool $log = true): array {
 	$session = session_get($id);
 	if ($session === null) {
 		return ['ok' => false, 'errors' => ['not_found']];
@@ -388,16 +478,17 @@ function session_cancel(int $id, string $message): array {
 	if (!in_array($session['status'], ['planned', 'changed'], true)) {
 		return ['ok' => false, 'errors' => ['session_state']];
 	}
-	$message = limit_text(trim(sanitize_text_field($message)), 255);
-	if (!session_update_row($id, ['status' => 'cancelled', 'public_message' => $message])) {
+	if (!session_update_row($id, ['status' => 'cancelled'])) {
 		return ['ok' => false, 'errors' => ['db']];
 	}
-	audit_log('session_cancelled', 'A session was cancelled.', 'scope ' . scope_require() . ', date ' . $session['session_on']);
+	if ($log) {
+		audit_log('session_cancelled', 'A session was cancelled.', 'scope ' . scope_require() . ', date ' . $session['session_on']);
+	}
 	return ['ok' => true];
 }
 
-// Puts a cancelled session back to PLANNED, and clears its message.
-function session_reinstate(int $id): array {
+// Puts a cancelled session back to PLANNED. $log works as for session_cancel().
+function session_reinstate(int $id, bool $log = true): array {
 	$session = session_get($id);
 	if ($session === null) {
 		return ['ok' => false, 'errors' => ['not_found']];
@@ -405,16 +496,33 @@ function session_reinstate(int $id): array {
 	if ($session['status'] !== 'cancelled') {
 		return ['ok' => false, 'errors' => ['session_state']];
 	}
-	if (!session_update_row($id, ['status' => 'planned', 'public_message' => ''])) {
+	if (!session_update_row($id, ['status' => 'planned'])) {
 		return ['ok' => false, 'errors' => ['db']];
 	}
-	audit_log('session_reinstated', 'A cancelled session was reinstated.', 'scope ' . scope_require() . ', date ' . $session['session_on']);
+	if ($log) {
+		audit_log('session_reinstated', 'A cancelled session was reinstated.', 'scope ' . scope_require() . ', date ' . $session['session_on']);
+	}
 	return ['ok' => true];
 }
 
-// Moves a session to another date inside the same dojo year. A planned session
-// becomes "changed"; a draft stays a draft. A cancelled session can't be moved
-// (reinstate it first).
+// Cancels or reinstates many sessions at once ($do is 'cancel' or 'reinstate').
+// A session that is in the wrong state is skipped, not an error.
+// Returns ['done' => n, 'skipped' => n]. One audit entry covers the whole batch.
+function sessions_bulk(array $ids, string $do): array {
+	$done = 0;
+	$skipped = 0;
+	foreach (array_slice(array_unique(array_map('intval', $ids)), 0, MAX_SESSIONS_PER_REQUEST) as $id) {
+		$result = $do === 'cancel' ? session_cancel($id, false) : session_reinstate($id, false);
+		$result['ok'] ? $done++ : $skipped++;
+	}
+	if ($done > 0) {
+		audit_log('sessions_bulk_' . ($do === 'cancel' ? 'cancelled' : 'reinstated'), 'Several sessions were ' . ($do === 'cancel' ? 'cancelled' : 'reinstated') . ' together.', 'scope ' . scope_require() . ', sessions ' . $done);
+	}
+	return ['done' => $done, 'skipped' => $skipped];
+}
+
+// Moves a session to another date inside the same dojo year. The session
+// becomes "changed". A cancelled session can't be moved (reinstate it first).
 function session_move(int $id, string $new_date): array {
 	$session = session_get($id);
 	if ($session === null) {
@@ -438,64 +546,85 @@ function session_move(int $id, string $new_date): array {
 		return ['ok' => false, 'errors' => ['session_taken']];
 	}
 
-	$status = $session['status'] === 'draft' ? 'draft' : 'changed';
-	if (!session_update_row($id, ['session_on' => $new_date, 'status' => $status])) {
+	if (!session_update_row($id, ['session_on' => $new_date, 'status' => 'changed'])) {
 		return ['ok' => false, 'errors' => ['db']];
 	}
 	audit_log('session_moved', 'A session was moved to another date.', 'scope ' . scope_require() . ', from ' . $session['session_on'] . ' to ' . $new_date);
 	return ['ok' => true];
 }
 
-// Edits a session's topic, public message, times and venue.
-// Times are "HH:MM" or empty (empty means "use the club settings").
+// Checks and tidies the editable fields of a session: topic, venue and the two
+// times. A time is "HH:MM" or empty. Returns ['values' => [...]] or ['errors' => [...]].
+//
+// The screens SHOW the club's default time and venue in these fields, so a value
+// equal to the club default is stored as empty ("use the club settings"). That
+// way a later change on the Settings page still reaches the session.
+function session_values(array $raw): array {
+	$settings = settings_get();
+	$values = [
+		'topic' => limit_text(trim(sanitize_text_field((string) ($raw['topic'] ?? ''))), 120),
+		'venue_name' => limit_text(trim(sanitize_text_field((string) ($raw['venue_name'] ?? ''))), 120),
+	];
+	if ($values['venue_name'] === (string) $settings['venue_name']) {
+		$values['venue_name'] = '';
+	}
+	foreach (['start_time', 'end_time'] as $key) {
+		$time = trim((string) ($raw[$key] ?? ''));
+		if ($time !== '' && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time) !== 1) {
+			return ['errors' => ['session_time']];
+		}
+		$values[$key] = $time === (string) $settings[$key] ? '' : $time;
+	}
+	return ['values' => $values];
+}
+
+// Edits a session's topic, times and venue.
 function session_update(int $id, array $raw): array {
 	$session = session_get($id);
 	if ($session === null) {
 		return ['ok' => false, 'errors' => ['not_found']];
 	}
-
-	$values = [
-		'topic' => limit_text(trim(sanitize_text_field((string) ($raw['topic'] ?? ''))), 120),
-		'public_message' => limit_text(trim(sanitize_text_field((string) ($raw['public_message'] ?? ''))), 255),
-		'venue_name' => limit_text(trim(sanitize_text_field((string) ($raw['venue_name'] ?? ''))), 120),
-	];
-	// A time is two digits 00-23, a colon, two digits 00-59, or empty.
-	foreach (['start_time', 'end_time'] as $key) {
-		$time = trim((string) ($raw[$key] ?? ''));
-		if ($time !== '' && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time) !== 1) {
-			return ['ok' => false, 'errors' => ['session_time']];
-		}
-		$values[$key] = $time;
+	$parsed = session_values($raw);
+	if (isset($parsed['errors'])) {
+		return ['ok' => false, 'errors' => $parsed['errors']];
 	}
-
-	if (!session_update_row($id, $values)) {
+	if (!session_update_row($id, $parsed['values'])) {
 		return ['ok' => false, 'errors' => ['db']];
 	}
 	audit_log('session_updated', 'A session was edited.', 'scope ' . scope_require() . ', date ' . $session['session_on']);
 	return ['ok' => true];
 }
 
-// Deletes a DRAFT session. A confirmed session can only be cancelled.
-function session_delete_draft(int $id): array {
-	global $wpdb;
-	$session = session_get($id);
-	if ($session === null) {
-		return ['ok' => false, 'errors' => ['not_found']];
+// Adds a one-off session on any date inside an active dojo year of the current
+// scope (so a Test one-off needs an active Test year). $raw has date, topic,
+// start_time, end_time and venue_name. Returns ['ok' => true] or errors.
+function session_add_oneoff(array $raw): array {
+	$date = trim((string) ($raw['date'] ?? ''));
+	if (!date_valid($date)) {
+		return ['ok' => false, 'errors' => ['session_date']];
 	}
-	if ($session['status'] !== 'draft') {
-		return ['ok' => false, 'errors' => ['session_state']];
+	$parsed = session_values($raw);
+	if (isset($parsed['errors'])) {
+		return ['ok' => false, 'errors' => $parsed['errors']];
 	}
-	$wpdb->delete(sessions_table(), ['id' => $id, 'scope' => scope_require()], ['%d', '%s']);
-	audit_log('session_deleted', 'A draft session was deleted.', 'scope ' . scope_require() . ', date ' . $session['session_on']);
-	return ['ok' => true];
+	$year = year_for_date($date);
+	if ($year === null) {
+		return ['ok' => false, 'errors' => ['oneoff_no_year']];
+	}
+	if (!session_insert((int) $year['id'], $date, true, $parsed['values'])) {
+		return ['ok' => false, 'errors' => ['session_taken']];
+	}
+	audit_log('session_added', 'A one-off session was added.', 'scope ' . scope_require() . ', date ' . $date);
+	return ['ok' => true, 'year_id' => (int) $year['id']];
 }
 
 // ---------------------------------------------------------------------------
 // Sessions: the shape shown to the club site
 // ---------------------------------------------------------------------------
 
-// The statuses the club site may see. Drafts are never shown.
-const PUBLIC_SESSION_STATUSES = ['planned', 'cancelled', 'changed'];
+// The statuses the club site may see: all of them. A cancelled session is still
+// shown (marked cancelled) so the calendar can say so.
+const PUBLIC_SESSION_STATUSES = SESSION_STATUSES;
 
 // A session as the REST API returns it. No ids. A blank time or venue falls
 // back to the club settings.
@@ -506,12 +635,12 @@ function session_public(array $row): array {
 		'date' => $row['session_on'],
 		'weekday' => strtolower(date_obj($row['session_on'])->format('l')),
 		'status' => $row['status'],
+		'oneoff' => (int) $row['is_oneoff'] === 1,
 		'start_time' => $row['start_time'] !== '' ? $row['start_time'] : $settings['start_time'],
 		'end_time' => $row['end_time'] !== '' ? $row['end_time'] : $settings['end_time'],
 		'venue' => $has_venue ? $row['venue_name'] : $settings['venue_name'],
 		// The settings' address only belongs to the settings' venue.
 		'address' => $has_venue ? '' : $settings['venue_address'],
 		'topic' => $row['topic'],
-		'message' => $row['public_message'],
 	];
 }
