@@ -242,8 +242,24 @@ function recovery_use(int $user_id, string $typed): bool {
 //   locked      too many wrong codes: "wait" is the seconds left
 //   unreadable  the secret can't be read (the site's salts changed)
 //   not_set     the second step is not on
+//   error       an unexpected PHP error happened (see second_step_attempt)
 function second_step_result(string $code, array $more = []): array {
 	return array_merge(['ok' => $code === 'ok', 'code' => $code, 'method' => '', 'drift' => 0, 'wait' => 0, 'left' => 0], $more);
+}
+
+// Runs one second-step action and never lets an unexpected PHP error through.
+// If anything goes wrong inside, the error is noted in the server's error log
+// (the error's class and message only: no codes, no secrets), nothing is
+// changed and the answer is "error". It fails closed: at sign-in an "error"
+// means the person is NOT let in. Without this, a bug would show WordPress's
+// blank "critical error" page.
+function second_step_attempt(callable $action): array {
+	try {
+		return $action();
+	} catch (\Throwable $problem) {
+		error_log('Dojo Club second step: ' . get_class($problem) . ': ' . $problem->getMessage());
+		return second_step_result('error');
+	}
 }
 
 // Sorts what a person typed. Six digits (spaces and dashes allowed, "123 456")
@@ -437,6 +453,7 @@ function second_step_text(array $result, bool $at_login = false): string {
 		'unreadable' => 'This site can no longer read your authenticator secret (the site\'s keys were probably changed). Use a recovery code, then set up your second step again. With no recovery code, ask a Champion, Safeguarding Officer, Webmaster or Technical Mentor to reset yours.',
 		'not_set' => 'Your second step is not turned on. Open Second step and set it up first.',
 		'already_on' => 'Your second step is already on. Nothing was changed.',
+		'error' => 'Something went wrong while checking your code, and nothing was changed. Try again. If it keeps happening, tell the Webmaster: the server\'s error log has the details.',
 		'no_pending' => 'Set-up had not started or has expired. Use "Start again" to get a new secret, then enter the first code.',
 		default => 'Something went wrong. Nothing was changed. Try again.',
 	};

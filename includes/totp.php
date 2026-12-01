@@ -12,6 +12,10 @@
 //
 // Testing: RFC 6238 (appendix B) publishes an example secret, times and the
 // codes they must give. This file was checked against those published codes.
+//
+// 32-bit warning: the host runs a 32-bit PHP. Whole numbers stop at about 2
+// billion there, and pack() formats "J", "P", "q" and "Q" don't exist. Keep to
+// 32-bit-safe code in this file.
 
 declare(strict_types=1);
 
@@ -82,8 +86,12 @@ function totp_step(?int $now = null): int {
 
 // The code for one step. $raw_secret is the secret as raw bytes.
 function totp_code(string $raw_secret, int $step): string {
-	// The step as 8 bytes, most significant first ("J" = 64 bit big-endian).
-	$hash = hash_hmac('sha1', pack('J', $step), $raw_secret, true);
+	// The step as 8 bytes, most significant first. It is written as two 32-bit
+	// halves ("N2"), NOT with the 64-bit format "J": the club's host runs a
+	// 32-bit PHP, where 64-bit formats are an error. The top half is always 0,
+	// because a step is under 2 billion for thousands of years (the step is the
+	// time in seconds divided by 30).
+	$hash = hash_hmac('sha1', pack('N2', 0, $step), $raw_secret, true);
 	// "Dynamic truncation" (RFC 4226): the last 4 bits of the hash say where
 	// to take 4 bytes from. The top bit is cleared so the number is never negative.
 	$offset = ord($hash[19]) & 0x0f;

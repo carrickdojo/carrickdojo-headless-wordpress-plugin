@@ -64,7 +64,7 @@ function second_step_login_check(mixed $user, string $username, string $password
 
 	$posted = $_POST['dojo_second_step'] ?? '';
 	$typed = is_string($posted) ? substr(trim(wp_unslash($posted)), 0, 40) : '';
-	$result = second_step_verify($user->ID, $typed);
+	$result = second_step_attempt(fn(): array => second_step_verify($user->ID, $typed));
 
 	if ($result['ok']) {
 		if ($result['method'] === 'recovery') {

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Dojo Club
  * Description:       Runs a CoderDojo club: sessions, polls, quizzes, personas, library, members and more. Built and tested by CarrickDojo for any dojo.
- * Version:           1.13.0-dev
+ * Version:           1.14.0-dev
  * Requires at least: 6.8
  * Requires PHP:      8.3
  * Author:            CarrickDojo
@@ -28,7 +28,7 @@ if (!defined('ABSPATH')) {
 }
 
 // The plugin's version number, for use in code. Keep in step with the header.
-const VERSION = '1.13.0-dev';
+const VERSION = '1.14.0-dev';
 
 // Bump this whenever the database tables or the roles change. On the next page
 // load, the plugin sees the saved number is older and brings them up to date.

@@ -31,6 +31,7 @@ WordPress 6.8+ and PHP 8.3+ (see the plugin header). Only WordPress core is need
 - Every query for sessions, questionnaires, proposals and projects must be limited to the request's scope (live or test). Test data must never touch live data.
 - Votes never contain a code or account. Code uses have no ID or timestamp. No timestamps on votes, loans, reviews or projects: session dates only.
 - Never store real names, emails, addresses or dates of birth. Never log a code or a secret.
+- **The host runs a 32-bit PHP** (Wasmer). Whole numbers stop at about 2 billion, and `pack()` formats `J`, `P`, `q` and `Q` are a fatal error there. Write 64-bit values as two 32-bit halves, and don't test only on a 64-bit machine: Health shows the word size.
 - Fewer than 5 votes: show only the total.
 - Free text is plain text only, length-limited, and approved by a mentor before anyone else sees it.
 - Delete early: follow the retention table (section 8) in `docs/design.md`.

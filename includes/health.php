@@ -62,6 +62,12 @@ function health_second_step_rows(): array {
 		? health_row('Second step: encryption', 'ok', 'libsodium is available.')
 		: health_row('Second step: encryption', 'fail', 'libsodium is missing, so the second step can\'t keep secrets safely. Ask the host to enable the PHP "sodium" extension.');
 
+	// The host's PHP may be a 32-bit build (whole numbers stop at about 2
+	// billion). The plugin avoids 64-bit numbers, so this is information only.
+	$rows[] = PHP_INT_SIZE === 4
+		? health_row('PHP word size', 'info', '32-bit PHP. Whole numbers stop at about 2 billion, so the plugin avoids 64-bit numbers and pack() formats J, P, q and Q.')
+		: health_row('PHP word size', 'info', '64-bit PHP.');
+
 	// The secrets are encrypted with a key made from the WordPress salts. They
 	// should be set in wp-config.php (long, unique, and not the sample text).
 	// If they are missing there, WordPress keeps them in the database and a

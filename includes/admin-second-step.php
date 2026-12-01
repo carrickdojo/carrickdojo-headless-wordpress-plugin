@@ -59,7 +59,7 @@ function second_step_screen_message(string $code, int $wait): ?array {
 	if (isset($own[$code])) {
 		return $own[$code];
 	}
-	$failed = ['empty', 'not_digits', 'wrong', 'replayed', 'locked', 'unreadable', 'not_set', 'already_on', 'no_pending'];
+	$failed = ['empty', 'not_digits', 'wrong', 'replayed', 'locked', 'unreadable', 'not_set', 'already_on', 'no_pending', 'error'];
 	if (in_array($code, $failed, true)) {
 		return [false, second_step_text(second_step_result($code, ['wait' => $wait]))];
 	}
@@ -121,7 +121,7 @@ add_action('admin_post_dojo_club_second_step_restart', __NAMESPACE__ . '\\handle
 // First code entered: turns the second step on and shows the recovery codes once.
 function handle_second_step_confirm(): void {
 	$user_id = second_step_guard('dojo_club_second_step_confirm');
-	$result = second_step_confirm($user_id, second_step_posted_code());
+	$result = second_step_attempt(fn(): array => second_step_confirm($user_id, second_step_posted_code()));
 	if (!$result['ok']) {
 		second_step_back($result['code'], $result['wait']);
 	}
@@ -132,7 +132,7 @@ add_action('admin_post_dojo_club_second_step_confirm', __NAMESPACE__ . '\\handle
 // "Check a code": is the app working? Changes nothing.
 function handle_second_step_check(): void {
 	$user_id = second_step_guard('dojo_club_second_step_check');
-	$result = second_step_check($user_id, second_step_posted_code());
+	$result = second_step_attempt(fn(): array => second_step_check($user_id, second_step_posted_code()));
 	if (!$result['ok']) {
 		second_step_back($result['code'], $result['wait']);
 	}
@@ -143,7 +143,7 @@ add_action('admin_post_dojo_club_second_step_check', __NAMESPACE__ . '\\handle_s
 // "New recovery codes": needs a current code, replaces the old set.
 function handle_second_step_recovery(): void {
 	$user_id = second_step_guard('dojo_club_second_step_recovery');
-	$result = second_step_new_recovery($user_id, second_step_posted_code());
+	$result = second_step_attempt(fn(): array => second_step_new_recovery($user_id, second_step_posted_code()));
 	if (!$result['ok']) {
 		second_step_back($result['code'], $result['wait']);
 	}
@@ -154,7 +154,7 @@ add_action('admin_post_dojo_club_second_step_recovery', __NAMESPACE__ . '\\handl
 // "Turn off": needs a current code.
 function handle_second_step_disable(): void {
 	$user_id = second_step_guard('dojo_club_second_step_disable');
-	$result = second_step_disable($user_id, second_step_posted_code());
+	$result = second_step_attempt(fn(): array => second_step_disable($user_id, second_step_posted_code()));
 	if (!$result['ok']) {
 		second_step_back($result['code'], $result['wait']);
 	}
